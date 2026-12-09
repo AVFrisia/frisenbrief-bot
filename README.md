@@ -1,44 +1,56 @@
 # Frisenbrief-Bot
 
 [![Lint Code Base](https://github.com/AV-Frisia/frisenbrief-bot/actions/workflows/linter.yml/badge.svg)](https://github.com/AV-Frisia/frisenbrief-bot/actions/workflows/linter.yml)
+[![Go](https://github.com/AV-Frisia/frisenbrief-bot/actions/workflows/go.yml/badge.svg)](https://github.com/AV-Frisia/frisenbrief-bot/actions/workflows/go.yml)
 
-Konvertiert Mailanhänge nach LaTeX
+Konvertiert Mailanhänge nach LaTeX.
+
+Der Bot ist in Go geschrieben: Er loggt sich per IMAP ein, holt alle E-Mails ab, die seit einem Stichtag an die Frisenbrief-Adresse geschickt wurden, speichert deren Anhänge und konvertiert sie – mehrfach parallel – zu LaTeX.
+
+## Download
+
+Fertige Programme für Windows, macOS und Linux gibt es auf der [Releases-Seite](https://github.com/AVFrisia/frisenbrief-bot/releases/latest). Die Beschreibung des Releases erklärt, welche Datei für welches System gedacht ist und was beim ersten Start zu beachten ist. Gebaut werden die Pakete bei jedem Release automatisch von GitHub Actions (`.github/workflows/release.yml`).
 
 ## Nutzung
 
 ```console
-[johannes@kirby frisenbrief-bot]$ ./FrisenbriefBot.py -h
-usage: FrisenbriefBot.py [-h] [--host HOST] [--email EMAIL] [--passwort PASSWORT] [--datum TT-MMM-JJJJ] [--version]
-
-E-Mail Anhänge in LaTeX konvertieren
-
-optional arguments:
-  -h, --help           show this help message and exit
-  --host HOST          E-Mail Server (IMAP) das gescannt wird
-  --email EMAIL        E-Mail Nutzer (Adresse)
-  --passwort PASSWORT  Password des kontos
-  --datum TT-MMM-JJJJ  Datum, ab dem E-Mails gesucht werden. (Normalerweise Semesterbeginn)
-  --version            show program's version number and exit
-
+[johannes@kirby frisenbrief-bot]$ go run ./cmd/frisenbrief-bot -h
+Usage of frisenbrief-bot:
+  --all               verarbeitet alle E-Mails, ohne die Filter anzuwenden
+  --datum string      Datum, ab dem E-Mails gesucht werden. (Normalerweise Semesterbeginn)
+  --debug             gibt Debug-Meldungen und den IMAP-Verkehr aus (Passwort wird geschwärzt)
+  --email string      E-Mail Nutzer (Adresse)
+  --folder string     IMAP-Ordner, der durchsucht wird (leer = alle Ordner)
+  --host string       E-Mail Server (IMAP) das gescannt wird
+  --output string     Ausgabeordner für die LaTeX-Dateien (default "output")
+  --passwort string   Passwort des Kontos
+  --sent-to string    Adresse, an die die Frisenbriefe geschickt wurden (default "frisenbrief@avfrisia.de")
+  --version           gibt die Version aus und beendet sich
 ```
 
-Wenn keine Argumente gegeben sind, wird Interaktiv angefragt.
+Wenn keine Argumente gegeben sind, wird interaktiv angefragt. Das Passwort wird dabei nicht mitgeechoed.
+
+Standardmäßig durchsucht der Bot **alle Ordner** des Postfachs – auch die, in die Frisenbrief-E-Mails per Filterregel einsortiert wurden. Mit `--folder` lässt sich die Suche auf einen Ordner beschränken (z. B. `--folder INBOX`).
+
+Der Filter (`--sent-to`, `--datum`) wird vom Bot selbst angewendet, nachdem die Kopfzeilen aller E-Mails geladen wurden – so funktioniert er unabhängig von der Such-Implementierung des Servers und prüft `To`, `Cc`, `Delivered-To` und verwandte Kopfzeilen. Mit `--all` entfällt der Filter komplett. Mit `--debug` werden zusätzlich alle Filterentscheidungen protokolliert (jede verworfene E-Mail mit Begründung) sowie der gesamte IMAP-Verkehr.
 
 ## Ausgabe
 
-LaTeX Dateien werden im `output` Ordner nach Absender und Betreff sortiert. Für jede Mail (falls Lesen erfolgreich) der Ordner `original` erstellt, mit allen Originalanhängen.
+LaTeX-Dateien werden im `output`-Ordner nach Absender und Betreff sortiert. Für jede Mail wird (falls Lesen erfolgreich) ein Ordner `original` erstellt, mit allen Originalanhängen.
 
-Konvertierte LaTeX-Dateien werden automatisch auf Sonderzeichen und ordentliche Zeilenlänge formatiert.
+Konvertierte LaTeX-Dateien werden automatisch auf Sonderzeichen und ordentliche Zeilenlänge formatiert (`latexindent`).
 
-### Vorbehalte
+### Konvertierung
 
-Es ist deutlich schneller und zuverlässiger, automatisiert digitale Dokumente in LaTeX zu bringen, allerdings müssen einige Sachen beachtet werden:
+| Dateityp | Werkzeug |
+| --- | --- |
+| `.docx`, `.odt`, `.rtf`, `.html`, `.md`, … | [pandoc](https://pandoc.org) |
+| `.tex` | unverändert übernommen |
+| `.txt` | Zeichensatzerkennung (Windows-1252 & Co.) + LaTeX-Escaping |
+| `.pdf` | `pdftotext` (poppler-utils) |
+| alte `.doc` | `antiword` |
 
-1. Bilder enthalten in Dateien (z.B. Word, PDF) können nicht zu 100% genau extrahiert werden
-2. Bei manchen Formaten kann Textformatierung (Links, Fett/Kursiv, etc.) nicht übertragen werden
-3. Fehler der Artikelautoren; insbsondere Rechtschreibung oder fragwürden Textbau
-
-Im Zweifelsfall immer die kopierten Originaldateien oder E-Mails selber überprüfen!
+Anhänge, für die kein Konverter passt, bleiben als Original erhalten. Bilder, die in Word-/PDF-Dateien eingebettet sind, werden nicht extrahiert – im Zweifelsfall immer die kopierten Originaldateien oder E-Mails selber überprüfen!
 
 ## In Docker ausführen
 
@@ -46,13 +58,13 @@ Mit Docker können alle Abhängigkeiten isoliert installiert und der Bot ausgef�
 
 ### Image Bauen
 
-Das Image wird nun mit jeder Änderung automatisch neu gebaut und als GitHub-Package veröffentlicht.
+Das Image wird mit jeder Änderung automatisch neu gebaut und als GitHub-Package veröffentlicht.
 
 ```console
 [johannes@kirby workflows]$ docker pull ghcr.io/avfrisia/frisenbrief-bot:main
 main: Pulling from av-frisia/frisenbrief-bot
 ...
-Status: Downloaded newer image for ghcr.io/avfrisia/frisenbrief-bot:main
+Status: Downloaded newer image for ghcr.io/av-frisia/frisenbrief-bot:main
 ghcr.io/av-frisia/frisenbrief-bot:main
 ```
 
@@ -66,15 +78,29 @@ Beispiel unter Linux:
 [johannes@kirby frisenbrief-bot]$ docker run -it -v $(pwd)/artikel:/usr/src/app/output:z ghcr.io/avfrisia/frisenbrief-bot:main
 IMAP Server: mail.stud.uni-hannover.de
 E-Mail: johannes.arnold@stud.uni-hannover.de
-Password: 
+Password:
 Ab Datum (TT-MM-JJJJ): 01-10-2021
 ```
 
-- `-it` Erlaubt es, den Bot die Standardein- und Ausgaben zu verwenden. Diese werden benötigt wenn die Flags `--host`, etc. nicht verwendet werden.
-- `-v $(pwd)/artikel:/usr/src/app/output` Bindet einen Ordner `artikel` an den im Image erhaltenen `/usr/src/app/output` Ordner, welcher Ziel der Ausgabe im Image ist.
+- `-it` erlaubt es, den Bot die Standardein- und Ausgaben zu verwenden. Diese werden benötigt, wenn die Flags `--host`, etc. nicht verwendet werden.
+- `-v $(pwd)/artikel:/usr/src/app/output` bindet einen Ordner `artikel` an den im Image vorhandenen `/usr/src/app/output`-Ordner, welcher Ziel der Ausgabe im Image ist.
 
-_Hinweis:_ bei manchen System mit SELinux wird die [z-Flag gebraucht](https://docs.docker.com/storage/bind-mounts/#configure-the-selinux-label).
+_Hinweis:_ Bei manchen Systemen mit SELinux wird die [z-Flag gebraucht](https://docs.docker.com/storage/bind-mounts/#configure-the-selinux-label).
 
 ## Installation
 
-Der Bot hat Abhängigkeiten für `antiword`, `textract`, `latexindent` und `pandoc`. Alle weiteren Python-Abhängigkeiten können über Pip oder dem `.venv` installiert werden. Empfohlen wird es, den Bot aber in Docker auszuführen.
+Der Bot braucht für die Konvertierung externe Programme: `pandoc`, `antiword`, `pdftotext` (poppler-utils) und `latexindent` (texlive-extra-utils). Sie sind alle im Docker-Image enthalten.
+
+Alternativ den Bot direkt bauen – es genügt eine Go-Toolchain (≥ 1.26):
+
+```console
+[johannes@kirby frisenbrief-bot]$ go build ./cmd/frisenbrief-bot
+[johannes@kirby frisenbrief-bot]$ ./frisenbrief-bot --host mail.stud.uni-hannover.de --email johannes.arnold@stud.uni-hannover.de --datum 01-10-2021
+```
+
+## Entwicklung
+
+```console
+[johannes@kirby frisenbrief-bot]$ go test ./...
+[johannes@kirby frisenbrief-bot]$ go vet ./...
+```

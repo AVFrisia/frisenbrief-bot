@@ -1,13 +1,33 @@
-FROM python:3
+# --- Build stage: compile a static binary -----------------------------------
+FROM golang:1.26-bookworm AS build
+
+# VERSION is the version reported by --version (v-prefixed tag or dev).
+ARG VERSION=dev
+
+WORKDIR /src
+
+COPY go.mod go.sum ./
+RUN go mod download
+
+COPY . .
+RUN CGO_ENABLED=0 go build -trimpath \
+    -ldflags="-s -w -X github.com/AVFrisia/frisenbrief-bot/internal/cli.Version=${VERSION#v}" \
+    -o /out/frisenbrief-bot ./cmd/frisenbrief-bot
+
+# --- Runtime stage: converters and formatters, no Go toolchain --------------
+FROM debian:bookworm-slim
 
 ARG DEBIAN_FRONTEND=noninteractive
-RUN apt-get update && apt-get install -y pandoc build-essential libxml2-dev libxslt1-dev antiword unrtf poppler-utils tesseract-ocr tesseract-ocr-deu flac ffmpeg lame libmad0 libsox-fmt-mp3 sox libjpeg-dev swig texlive-extra-utils && rm -rf /var/lib/{apt,dpkg,cache,log}/
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    ca-certificates \
+    pandoc \
+    antiword \
+    poppler-utils \
+    texlive-extra-utils \
+    && rm -rf /var/lib/apt/lists/*
 
 WORKDIR /usr/src/app
 
-COPY requirements.txt ./
-RUN pip install --no-cache-dir -r requirements.txt
+COPY --from=build /out/frisenbrief-bot /usr/local/bin/frisenbrief-bot
 
-COPY . .
-
-ENTRYPOINT [ "python", "./FrisenbriefBot.py" ]
+ENTRYPOINT [ "frisenbrief-bot" ]
