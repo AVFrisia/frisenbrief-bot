@@ -7,6 +7,10 @@ Konvertiert Mailanhänge nach LaTeX.
 
 Der Bot ist in Go geschrieben: Er loggt sich per IMAP ein, holt alle E-Mails ab, die seit einem Stichtag an die Frisenbrief-Adresse geschickt wurden, speichert deren Anhänge und konvertiert sie – mehrfach parallel – zu LaTeX.
 
+## Download
+
+Fertige Programme für Windows, macOS und Linux gibt es auf der [Releases-Seite](https://github.com/AVFrisia/frisenbrief-bot/releases/latest). Die Beschreibung des Releases erklärt, welche Datei für welches System gedacht ist und was beim ersten Start zu beachten ist. Gebaut werden die Pakete bei jedem Release automatisch von GitHub Actions (`.github/workflows/release.yml`).
+
 ## Nutzung
 
 ```console

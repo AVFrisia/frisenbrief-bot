@@ -27,4 +27,5 @@ This branch is the Go rewrite; `main` still holds the old Python implementation 
 
 - super-linter (`.github/workflows/linter.yml`) runs with `VALIDATE_GO=false`; Go is linted by golangci-lint in go.yml instead. Don't re-enable Go there.
 - The Docker image publishes to `ghcr.io/avfrisia/frisenbrief-bot` on every push to `main` and is cosign-signed; `pull_request` builds don't push.
-- The CLI version is the `Version` const in `internal/cli/cli.go` — it is not ldflags-injected, so bump it in the source when releasing.
+- The CLI version (`internal/cli/cli.go`) defaults to `dev`; GoReleaser and the Docker build (`ARG VERSION`) inject the real one via `-ldflags "-X github.com/AVFrisia/frisenbrief-bot/internal/cli.Version=…"`, so don't hardcode versions there.
+- Releases run GoReleaser (config in `.goreleaser.yaml`, invoked by `release.yml` on a `v*` tag push): it builds Linux/macOS/Windows archives (amd64+arm64, "macos" naming, .zip for Windows) plus `checksums.txt` and creates the GitHub release with a German per-OS download table from `release.header`. A manual `workflow_dispatch` run only does `release --snapshot` and uploads the archives as workflow artifacts. Validate config changes with `goreleaser check`; a full local dry-run works with a local tag and `GITHUB_TOKEN=fake goreleaser release --clean --skip=validate` (fails only at the GitHub POST).

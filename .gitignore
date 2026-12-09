@@ -3,6 +3,9 @@
 *.exe
 *.test
 
+# Release build output (release workflow)
+dist/
+
 # Test coverage
 coverage.*
 *.out

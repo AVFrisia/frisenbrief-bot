@@ -14,8 +14,10 @@ import (
 	"golang.org/x/term"
 )
 
-// Version is printed by --version.
-const Version = "2.0.0"
+// Version is printed by --version. Release builds set it with
+// -ldflags "-X github.com/AVFrisia/frisenbrief-bot/internal/cli.Version=<version>"
+// (GoReleaser, Docker); everything built by hand reports "dev".
+var Version = "dev"
 
 // ErrVersion is returned when --version was requested. The version has
 // already been printed at that point; callers should treat it as success.
