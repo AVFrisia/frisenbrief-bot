@@ -1,13 +1,18 @@
 # --- Build stage: compile a static binary -----------------------------------
 FROM golang:1.26-bookworm AS build
 
+# VERSION is the version reported by --version (v-prefixed tag or dev).
+ARG VERSION=dev
+
 WORKDIR /src
 
 COPY go.mod go.sum ./
 RUN go mod download
 
 COPY . .
-RUN CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o /out/frisenbrief-bot ./cmd/frisenbrief-bot
+RUN CGO_ENABLED=0 go build -trimpath \
+    -ldflags="-s -w -X github.com/AVFrisia/frisenbrief-bot/internal/cli.Version=${VERSION#v}" \
+    -o /out/frisenbrief-bot ./cmd/frisenbrief-bot
 
 # --- Runtime stage: converters and formatters, no Go toolchain --------------
 FROM debian:bookworm-slim
