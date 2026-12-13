@@ -36,7 +36,10 @@ type Options struct {
 	Output   string
 	Folder   string
 	All      bool
-	Debug    bool
+	// Verbose shows the structured log messages for every step. Without
+	// it only the spinner, warnings and errors are printed.
+	Verbose bool
+	Debug   bool
 }
 
 // Parse interprets args and returns the resulting options. Missing values
@@ -56,6 +59,7 @@ func Parse(args []string, in io.Reader, out io.Writer) (Options, error) {
 	fs.StringVar(&opts.Folder, "folder", "", "IMAP-Ordner, der durchsucht wird (leer = alle Ordner)")
 	fs.StringVar(&datum, "datum", "", "Datum, ab dem E-Mails gesucht werden. (Normalerweise Semesterbeginn)")
 	fs.BoolVar(&opts.All, "all", false, "verarbeitet alle E-Mails, ohne die Filter anzuwenden")
+	fs.BoolVar(&opts.Verbose, "verbose", false, "gibt strukturierte Meldungen zu jedem Schritt aus")
 	fs.BoolVar(&opts.Debug, "debug", false, "gibt Debug-Meldungen und den IMAP-Verkehr aus (Passwort wird geschwärzt)")
 	version := fs.Bool("version", false, "gibt die Version aus und beendet sich")
 
@@ -63,7 +67,7 @@ func Parse(args []string, in io.Reader, out io.Writer) (Options, error) {
 		return Options{}, err
 	}
 	if *version {
-		fmt.Fprintf(out, "frisenbrief-bot %s\n", Version)
+		_, _ = fmt.Fprintf(out, "frisenbrief-bot %s\n", Version)
 		return Options{}, ErrVersion
 	}
 
@@ -98,7 +102,7 @@ func prompt(target *string, label string, raw io.Reader, lines *bufio.Reader, ou
 	if *target != "" {
 		return
 	}
-	fmt.Fprint(out, label)
+	_, _ = fmt.Fprint(out, label)
 
 	if hidden {
 		if f, ok := raw.(interface{ Fd() uintptr }); ok && lines.Buffered() == 0 && term.IsTerminal(int(f.Fd())) {
@@ -108,7 +112,7 @@ func prompt(target *string, label string, raw io.Reader, lines *bufio.Reader, ou
 			// file descriptor and would block on input that is
 			// already waiting in the buffer.
 			if pw, err := term.ReadPassword(int(f.Fd())); err == nil {
-				fmt.Fprintln(out)
+				_, _ = fmt.Fprintln(out)
 				*target = string(pw)
 				return
 			}

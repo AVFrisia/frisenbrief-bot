@@ -16,6 +16,7 @@ import (
 	"github.com/AVFrisia/frisenbrief-bot/internal/convert"
 	"github.com/AVFrisia/frisenbrief-bot/internal/fetch"
 	"github.com/AVFrisia/frisenbrief-bot/internal/touchup"
+	"github.com/AVFrisia/frisenbrief-bot/internal/ui"
 )
 
 // originalDir is the subfolder that keeps the untouched attachments.
@@ -34,6 +35,7 @@ func Stream(ctx context.Context, msgs <-chan *fetch.Message, outDir string, work
 		g.Go(func() error {
 			for msg := range msgs {
 				for _, path := range Email(outDir, msg) {
+					ui.Setf("Formatiere %s …", filepath.Base(path))
 					touchup.File(path)
 					select {
 					case texFiles <- path:
@@ -46,7 +48,7 @@ func Stream(ctx context.Context, msgs <-chan *fetch.Message, outDir string, work
 		})
 	}
 	go func() {
-		g.Wait()
+		_ = g.Wait()
 		close(texFiles)
 	}()
 	return texFiles
@@ -66,6 +68,7 @@ func Email(outDir string, msg *fetch.Message) []string {
 		name := sanitizeFilename(att.Filename)
 		saveOriginal(folder, name, att.Content)
 
+		ui.Setf("Konvertiere %s …", name)
 		latex, err := convert.From(extension(name), att.Content)
 		if err != nil {
 			slog.Warn("Konvertierung fehlgeschlagen", "datei", name, "fehler", err)

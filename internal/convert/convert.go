@@ -81,9 +81,11 @@ func withTempFile(content []byte, fn func(path string) (string, error)) (string,
 	if err != nil {
 		return "", err
 	}
-	defer os.Remove(f.Name())
+	// The temp file is best-effort cleanup; the conversion result does
+	// not depend on it.
+	defer func() { _ = os.Remove(f.Name()) }()
 	if _, err := f.Write(content); err != nil {
-		f.Close()
+		_ = f.Close()
 		return "", err
 	}
 	if err := f.Close(); err != nil {
