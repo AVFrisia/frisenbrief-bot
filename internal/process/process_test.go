@@ -2,6 +2,7 @@ package process
 
 import (
 	"bytes"
+	"log/slog"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -13,7 +14,7 @@ import (
 
 // TestEmail exercises the whole per-mail pipeline with real attachments:
 // originals land in original/, txt is escaped, docx goes through pandoc
-// and unsupported formats are skipped.
+// and images are skipped.
 func TestEmail(t *testing.T) {
 	if _, err := exec.LookPath("pandoc"); err != nil {
 		t.Skip("pandoc not installed")
@@ -81,5 +82,33 @@ func TestEmail(t *testing.T) {
 	}
 	if !strings.Contains(string(txtTex), `H\"all\"o mit \"Uml\"auten \& 100\% sch\"on`) {
 		t.Errorf("txt conversion wrong: %q", txtTex)
+	}
+}
+
+// TestEmailSkipsImages makes sure common image formats are not decoded:
+// the original is kept and no conversion warning is logged.
+func TestEmailSkipsImages(t *testing.T) {
+	var logs bytes.Buffer
+	old := slog.Default()
+	slog.SetDefault(slog.New(slog.NewTextHandler(&logs, &slog.HandlerOptions{Level: slog.LevelDebug})))
+	defer slog.SetDefault(old)
+
+	msg := &fetch.Message{
+		Subject: "Fotos",
+		Sender:  "Erika Musterfrau",
+		Attachments: []fetch.Attachment{
+			{Filename: "foto.jpeg", Content: []byte("kein echtes jpeg")},
+		},
+	}
+	files := Email(filepath.Join(t.TempDir(), "output"), msg)
+	if len(files) != 0 {
+		t.Errorf("got %v, want no tex files", files)
+	}
+	log := logs.String()
+	if strings.Contains(log, "Konvertierung fehlgeschlagen") {
+		t.Errorf("image was logged as a conversion failure:\n%s", log)
+	}
+	if !strings.Contains(log, "Bild übersprungen") {
+		t.Errorf("image skip was not logged:\n%s", log)
 	}
 }

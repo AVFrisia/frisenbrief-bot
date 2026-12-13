@@ -68,6 +68,13 @@ func Email(outDir string, msg *fetch.Message) []string {
 		name := sanitizeFilename(att.Filename)
 		saveOriginal(folder, name, att.Content)
 
+		if convert.IsImage(extension(name)) {
+			// Images stay images: the archived original is the record, so
+			// they are skipped before a converter is even looked for.
+			slog.Debug("Bild übersprungen", "datei", name)
+			continue
+		}
+
 		ui.Setf("Konvertiere %s …", name)
 		latex, err := convert.From(extension(name), att.Content)
 		if err != nil {
