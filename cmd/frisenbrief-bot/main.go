@@ -13,6 +13,8 @@ import (
 	"io"
 	"log/slog"
 	"os"
+	"os/signal"
+	"syscall"
 	"time"
 
 	"golang.org/x/sync/errgroup"
@@ -61,7 +63,17 @@ func run(args []string) error {
 		return fmt.Errorf("Ausgabeordner konnte nicht erstellt werden: %w", err)
 	}
 
-	g, ctx := errgroup.WithContext(context.Background())
+	// Ctrl-C or SIGTERM end the run at the next batch boundary; the
+	// loop below restores the default signal behavior after the first
+	// signal, so a second one kills the process the hard way.
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	go func() {
+		<-ctx.Done()
+		stop()
+	}()
+
+	g, ctx := errgroup.WithContext(ctx)
 
 	messages := make(chan *fetch.Message)
 	var delivered int // messages that reached the converter
@@ -93,6 +105,9 @@ func run(args []string) error {
 	})
 
 	if err := g.Wait(); err != nil {
+		if errors.Is(err, context.Canceled) {
+			return errors.New("Abgebrochen: Signal empfangen")
+		}
 		// The deferred Stop clears the spinner line before main prints
 		// the error.
 		return fmt.Errorf("Abruf abgebrochen: %w", err)

@@ -41,6 +41,24 @@ func TestSanitizeFilenameTruncatesTo255Bytes(t *testing.T) {
 	}
 }
 
+func TestSanitizeFilenameKeepsExtensionWhenTruncating(t *testing.T) {
+	// A name that hits the 255-byte limit must keep its extension, so
+	// the converter still recognizes the file type.
+	name := strings.Repeat("x", 300) + ".txt"
+	got := sanitizeFilename(name)
+	if len(got) != 255 {
+		t.Errorf("len = %d, want 255", len(got))
+	}
+	if !strings.HasSuffix(got, ".txt") {
+		t.Errorf("extension lost in truncation: %q", got)
+	}
+
+	// Without a (plausible) extension, plain truncation applies.
+	if got := sanitizeFilename(strings.Repeat("x", 300) + ".unrealistischlang"); got == "" || len(got) > 255 {
+		t.Errorf("long extension not handled: %q", got)
+	}
+}
+
 func TestTexName(t *testing.T) {
 	tests := []struct{ in, want string }{
 		{"bericht.docx", "bericht.tex"},

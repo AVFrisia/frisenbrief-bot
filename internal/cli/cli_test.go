@@ -57,6 +57,32 @@ func TestParseKeepsProvidedFlags(t *testing.T) {
 	}
 }
 
+func TestParsePasswordFromEnvironment(t *testing.T) {
+	t.Setenv(envPassword, "aus-der-umgebung")
+	out := &strings.Builder{}
+	args := []string{"--host", "imap.example.org", "--email", "bot@avfrisia.de", "--datum", "01-10-2021"}
+	opts, err := Parse(args, strings.NewReader(""), out)
+	if err != nil {
+		t.Fatalf("Parse: %v", err)
+	}
+	if opts.Password != "aus-der-umgebung" {
+		t.Errorf("Password = %q, want the env value", opts.Password)
+	}
+	if strings.Contains(out.String(), "Password") {
+		t.Errorf("password prompt shown despite env var: %q", out.String())
+	}
+
+	// An explicit flag wins over the environment.
+	args = append(args, "--passwort", "vom-flag")
+	opts, err = Parse(args, strings.NewReader(""), out)
+	if err != nil {
+		t.Fatalf("Parse: %v", err)
+	}
+	if opts.Password != "vom-flag" {
+		t.Errorf("Password = %q, want the flag to win over the env", opts.Password)
+	}
+}
+
 func TestParseVersion(t *testing.T) {
 	_, err := Parse([]string{"--version"}, strings.NewReader(""), &strings.Builder{})
 	if !errors.Is(err, ErrVersion) {

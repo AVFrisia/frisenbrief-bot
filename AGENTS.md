@@ -11,7 +11,7 @@ This branch is the Go rewrite; `main` still holds the old Python implementation 
 ## Commands
 
 - Run: `go run ./cmd/frisenbrief-bot`. Missing flag values (`--host`, `--email`, `--passwort`, `--datum`) are prompted interactively; the password is read without echo, so the program needs a real terminal or piped stdin.
-- Verify like CI does (`.github/workflows/go.yml`): `go test -v ./...`, `go build -v ./...`, then `golangci-lint run --timeout=5m`. Run all three before pushing.
+- Verify like CI does (`.github/workflows/go.yml`): `go test -race -v ./...`, `go build -v ./...`, then `golangci-lint run --timeout=5m`. Run all three before pushing.
 - Tests are offline unit tests; no IMAP server or credentials needed.
 
 ## Gotchas

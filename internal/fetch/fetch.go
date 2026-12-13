@@ -203,7 +203,7 @@ func dial(host string, debug bool) (*imapclient.Client, error) {
 	}
 	options := &imapclient.Options{}
 	if debug {
-		options.DebugWriter = maskingWriter{w: ui.Writer()}
+		options.DebugWriter = &maskingWriter{w: ui.Writer()}
 	}
 	return imapclient.DialTLS(host, options)
 }
@@ -403,8 +403,12 @@ func streamFolder(ctx context.Context, client *imapclient.Client, folder string,
 			msg.Folder = folder
 
 			if len(msg.Attachments) > 0 {
-				out <- msg
-				delivered++
+				select {
+				case out <- msg:
+					delivered++
+				case <-ctx.Done():
+					return delivered, ctx.Err()
+				}
 			} else {
 				slog.Debug("E-Mail ohne Anhänge übersprungen", "ordner", folder, "uid", msg.UID, "betreff", msg.Subject)
 			}
@@ -486,14 +490,33 @@ func parseMessage(raw []byte) (*Message, error) {
 var loginMask = regexp.MustCompile(`(?i)LOGIN [^\r\n]*`)
 
 // maskingWriter is an io.Writer that masks the LOGIN command arguments, so
-// debug logs of the raw IMAP traffic do not contain the password.
+// debug logs of the raw IMAP traffic do not contain the password. Lines
+// are held back until they are complete, so a LOGIN command cannot slip
+// through split across two writes.
 type maskingWriter struct {
-	w io.Writer
+	w    io.Writer
+	left []byte // incomplete trailing line from the previous write
 }
 
-func (m maskingWriter) Write(p []byte) (int, error) {
-	if _, err := m.w.Write(loginMask.ReplaceAll(p, []byte("LOGIN [geheim]"))); err != nil {
-		return 0, err
+func (m *maskingWriter) Write(p []byte) (int, error) {
+	data := make([]byte, 0, len(m.left)+len(p))
+	data = append(data, m.left...)
+	data = append(data, p...)
+	m.left = nil
+	for {
+		i := bytes.IndexByte(data, '\n')
+		if i < 0 {
+			// Incomplete line: hold it back until a later write
+			// completes it. A trailing fragment lost at EOF is no
+			// loss for a debug log.
+			m.left = data
+			break
+		}
+		line := data[:i+1]
+		if _, err := m.w.Write(loginMask.ReplaceAll(line, []byte("LOGIN [geheim]"))); err != nil {
+			return 0, err
+		}
+		data = data[i+1:]
 	}
 	return len(p), nil
 }

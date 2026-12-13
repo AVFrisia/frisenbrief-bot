@@ -87,6 +87,7 @@ type Spinner struct {
 	activity string
 	done     int           // finished work items, shown as "n fertig"
 	idle     chan struct{} // closed by Stop to end the render loop
+	exited   chan struct{} // closed by the render loop when it returns
 }
 
 // New returns a spinner that renders to out, using out's terminal width
@@ -114,6 +115,7 @@ func (s *Spinner) Start(activity string) {
 	s.started, s.active = true, true
 	s.activity = activity
 	s.idle = make(chan struct{})
+	s.exited = make(chan struct{})
 	s.mu.Unlock()
 
 	go s.loop()
@@ -137,15 +139,20 @@ func (s *Spinner) Add(n int) {
 }
 
 // Stop ends the spinner and clears its line, so following output starts
-// on a clean line. It is safe to call more than once.
+// on a clean line. It waits for the render loop to finish, so after Stop
+// returns nothing writes to out anymore. It is safe to call more than
+// once.
 func (s *Spinner) Stop() {
 	s.mu.Lock()
-	defer s.mu.Unlock()
 	if !s.started || s.stopped {
+		s.mu.Unlock()
 		return
 	}
 	s.stopped, s.active = true, false
 	close(s.idle)
+	exited := s.exited
+	s.mu.Unlock()
+	<-exited
 	if s.tty {
 		_, _ = fmt.Fprint(s.out, erase)
 	}
@@ -159,8 +166,10 @@ func (s *Spinner) Writer() io.Writer {
 	return lineWriter{s}
 }
 
-// loop advances the animation until Stop is called.
+// loop advances the animation until Stop is called. It closes exited on
+// return, which Stop waits for.
 func (s *Spinner) loop() {
+	defer close(s.exited)
 	ticker := time.NewTicker(tickInterval)
 	defer ticker.Stop()
 	for {

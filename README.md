@@ -31,7 +31,7 @@ Usage of frisenbrief-bot:
   -output string
     	Ausgabeordner für die LaTeX-Dateien (default "output")
   -passwort string
-    	Passwort des Kontos
+    	Passwort des Kontos (alternativ Umgebungsvariable IMAP_PASSWORD)
   -sent-to string
     	Adresse, an die die Frisenbriefe geschickt wurden (default "frisenbrief@avfrisia.de")
   -verbose
@@ -40,7 +40,7 @@ Usage of frisenbrief-bot:
     	gibt die Version aus und beendet sich
 ```
 
-Wenn keine Argumente gegeben sind, wird interaktiv angefragt. Das Passwort wird dabei nicht mitgeechoed.
+Wenn keine Argumente gegeben sind, wird interaktiv angefragt. Das Passwort wird dabei nicht mitgeechoed. Für Skripte und Container lässt sich das Passwort alternativ über die Umgebungsvariable `IMAP_PASSWORD` setzen – so landet es weder in der Shell-History noch in der Prozessliste.
 
 Standardmäßig durchsucht der Bot **alle Ordner** des Postfachs – auch die, in die Frisenbrief-E-Mails per Filterregel einsortiert wurden. Mit `--folder` lässt sich die Suche auf einen Ordner beschränken (z. B. `--folder INBOX`).
 
@@ -106,6 +106,8 @@ Ab Datum (TT-MM-JJJJ): 01-10-2021
 
 - `-it` erlaubt es, den Bot die Standardein- und Ausgaben zu verwenden. Diese werden benötigt, wenn die Flags `--host`, etc. nicht verwendet werden.
 - `-v $(pwd)/artikel:/usr/src/app/output` bindet einen Ordner `artikel` an den im Image vorhandenen `/usr/src/app/output`-Ordner, welcher Ziel der Ausgabe im Image ist.
+
+_Der Container läuft aus Sicherheitsgründen als unprivilegierter Benutzer `frisia` (UID 1000). Der eingebundene Ausgabeordner muss daher für diese UID schreibbar sein – bei einem auf dem Host mit dem eigenen Benutzer erstellten Ordner ist das meist der Fall._
 
 _Hinweis:_ Bei manchen Systemen mit SELinux wird die [z-Flag gebraucht](https://docs.docker.com/storage/bind-mounts/#configure-the-selinux-label).
 

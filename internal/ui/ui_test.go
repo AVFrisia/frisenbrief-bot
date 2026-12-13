@@ -31,6 +31,7 @@ func TestSpinnerSilentWithoutTerminal(t *testing.T) {
 func TestSpinnerRendersActivity(t *testing.T) {
 	var buf bytes.Buffer
 	s := newTestSpinner(&buf, true)
+	defer s.Stop() // ends the render loop, so it cannot race the asserts
 	s.Start("Verbinde …")
 	want := erase + "⠋ Verbinde …"
 	if got := buf.String(); !strings.Contains(got, want) {
@@ -82,6 +83,7 @@ func TestSpinnerStopClearsLine(t *testing.T) {
 func TestWriterPartsTheSpinnerAroundLogLines(t *testing.T) {
 	var buf bytes.Buffer
 	s := newTestSpinner(&buf, true)
+	defer s.Stop() // ends the render loop, so it cannot race the asserts
 	s.Start("Konvertiere …")
 
 	buf.Reset()
@@ -108,6 +110,7 @@ func TestWriterPartsTheSpinnerAroundLogLines(t *testing.T) {
 func TestSpinnerTruncatesToTerminalWidth(t *testing.T) {
 	var buf bytes.Buffer
 	s := newTestSpinner(&buf, true)
+	defer s.Stop() // ends the render loop, so it cannot race the asserts
 	s.width = 20
 	s.Start("eine sehr lange Betreffzeile die nicht in die Zeile passt")
 	got := buf.String()
@@ -168,6 +171,7 @@ func TestGlobalCallsReachInstalledSpinner(t *testing.T) {
 
 	var buf bytes.Buffer
 	s := newTestSpinner(&buf, true)
+	defer s.Stop() // ends the render loop, so it cannot race the asserts
 	current.Store(s)
 
 	s.Start("Lade …")
