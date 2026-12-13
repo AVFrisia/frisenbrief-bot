@@ -16,7 +16,6 @@ import (
 	"mime"
 	"net"
 	netmail "net/mail"
-	"os"
 	"regexp"
 	"slices"
 	"strings"
@@ -27,6 +26,8 @@ import (
 	message "github.com/emersion/go-message"
 	_ "github.com/emersion/go-message/charset" // registers non-UTF-8 charsets
 	"github.com/emersion/go-message/mail"
+
+	"github.com/AVFrisia/frisenbrief-bot/internal/ui"
 )
 
 // imapPort is the default port for implicit-TLS IMAP.
@@ -91,12 +92,13 @@ type Options struct {
 // mailbox: it fetches the message headers, applies the filter client-side
 // and downloads every matching message that has attachments — or, with All
 // set, every message without filtering. The channel is closed when the
-// session ends. Individual messages that cannot be read are logged and
-// skipped; an error is only returned when the session itself fails.
-func Stream(ctx context.Context, opts Options, out chan<- *Message) error {
+// session ends. It returns how many messages were handed to out.
+// Individual messages that cannot be read are logged and skipped; an
+// error is only returned when the session itself fails.
+func Stream(ctx context.Context, opts Options, out chan<- *Message) (int, error) {
 	client, err := dial(opts.Host, opts.Debug)
 	if err != nil {
-		return fmt.Errorf("Verbindung zu %s fehlgeschlagen: %w", opts.Host, err)
+		return 0, fmt.Errorf("Verbindung zu %s fehlgeschlagen: %w", opts.Host, err)
 	}
 	defer func() {
 		// LOGOUT is polite towards the server; the connection is closed
@@ -106,13 +108,14 @@ func Stream(ctx context.Context, opts Options, out chan<- *Message) error {
 	}()
 
 	if err := client.Login(opts.Email, opts.Password).Wait(); err != nil {
-		return fmt.Errorf("Anmeldung als %s fehlgeschlagen: %w", opts.Email, err)
+		return 0, fmt.Errorf("Anmeldung als %s fehlgeschlagen: %w", opts.Email, err)
 	}
 
 	folders := listFolders(client, opts)
 	if len(folders) == 0 {
-		return errors.New("keine durchsuchbaren Ordner gefunden")
+		return 0, errors.New("keine durchsuchbaren Ordner gefunden")
 	}
+	ui.Setf("Durchsuche %d Ordner …", len(folders))
 	if opts.All {
 		slog.Debug("Filter deaktiviert: alle E-Mails werden verarbeitet")
 	}
@@ -125,7 +128,7 @@ func Stream(ctx context.Context, opts Options, out chan<- *Message) error {
 	delivered := 0 // of those, messages that actually had attachments
 	for _, folder := range folders {
 		if err := ctx.Err(); err != nil {
-			return err
+			return delivered, err
 		}
 		selected, err := client.Select(folder, nil).Wait()
 		if err != nil {
@@ -138,16 +141,19 @@ func Stream(ctx context.Context, opts Options, out chan<- *Message) error {
 		}
 
 		var sets []imap.NumSet
+		var total int
 		if opts.All {
 			// Without the filter, a header pass would be wasted work:
 			// download every message directly by sequence range.
 			slog.Info("Alle E-Mails werden verarbeitet", "ordner", folder, "anzahl", selected.NumMessages)
 			matched += int(selected.NumMessages)
+			total = int(selected.NumMessages)
 			sets = seqBatches(selected.NumMessages)
 		} else {
+			ui.Setf("Prüfe E-Mails in %s …", folder)
 			envelopes, err := fetchEnvelopes(ctx, client, folder, selected.NumMessages)
 			if err != nil {
-				return err
+				return delivered, err
 			}
 			var uids []imap.UID
 			for _, env := range envelopes {
@@ -164,13 +170,14 @@ func Stream(ctx context.Context, opts Options, out chan<- *Message) error {
 			}
 			slog.Info("Passende E-Mails gefunden", "ordner", folder, "anzahl", len(uids))
 			matched += len(uids)
+			total = len(uids)
 			sets = uidBatches(uids)
 		}
 
-		count, err := streamFolder(ctx, client, folder, sets, out)
+		count, err := streamFolder(ctx, client, folder, sets, total, out)
 		delivered += count
 		if err != nil {
-			return err
+			return delivered, err
 		}
 	}
 
@@ -184,19 +191,19 @@ func Stream(ctx context.Context, opts Options, out chan<- *Message) error {
 			slog.Warn("Gefundene E-Mails enthielten keine Anhänge.")
 		}
 	}
-	return nil
+	return delivered, nil
 }
 
 // dial connects with implicit TLS and adds the default port if needed.
-// With debug set, the raw IMAP traffic is logged to stderr, with the
-// LOGIN arguments masked.
+// With debug set, the raw IMAP traffic is logged to the console writer,
+// with the LOGIN arguments masked.
 func dial(host string, debug bool) (*imapclient.Client, error) {
 	if _, _, err := net.SplitHostPort(host); err != nil {
 		host = net.JoinHostPort(host, imapPort)
 	}
 	options := &imapclient.Options{}
 	if debug {
-		options.DebugWriter = maskingWriter{w: os.Stderr}
+		options.DebugWriter = maskingWriter{w: ui.Writer()}
 	}
 	return imapclient.DialTLS(host, options)
 }
@@ -357,8 +364,10 @@ func seqBatches(total uint32) []imap.NumSet {
 // streamFolder downloads the messages described by sets from the currently
 // selected folder, parses them and sends every message with attachments to
 // out. It returns how many messages were delivered.
-func streamFolder(ctx context.Context, client *imapclient.Client, folder string, sets []imap.NumSet, out chan<- *Message) (int, error) {
+func streamFolder(ctx context.Context, client *imapclient.Client, folder string, sets []imap.NumSet, total int, out chan<- *Message) (int, error) {
 	delivered := 0
+	processed := 0
+	ui.Setf("Lade E-Mails aus %s (%d/%d) …", folder, processed, total)
 	for _, set := range sets {
 		if err := ctx.Err(); err != nil {
 			return delivered, err
@@ -370,6 +379,8 @@ func streamFolder(ctx context.Context, client *imapclient.Client, folder string,
 		})
 		for item := fetchCmd.Next(); item != nil; item = fetchCmd.Next() {
 			buffer, err := item.Collect()
+			processed++
+			ui.Setf("Lade E-Mails aus %s (%d/%d) …", folder, processed, total)
 			if err != nil {
 				slog.Warn("E-Mail konnte nicht heruntergeladen werden", "ordner", folder, "uid", item.SeqNum, "fehler", err)
 				continue

@@ -16,16 +16,28 @@ Fertige Programme für Windows, macOS und Linux gibt es auf der [Releases-Seite]
 ```console
 [johannes@kirby frisenbrief-bot]$ go run ./cmd/frisenbrief-bot -h
 Usage of frisenbrief-bot:
-  --all               verarbeitet alle E-Mails, ohne die Filter anzuwenden
-  --datum string      Datum, ab dem E-Mails gesucht werden. (Normalerweise Semesterbeginn)
-  --debug             gibt Debug-Meldungen und den IMAP-Verkehr aus (Passwort wird geschwärzt)
-  --email string      E-Mail Nutzer (Adresse)
-  --folder string     IMAP-Ordner, der durchsucht wird (leer = alle Ordner)
-  --host string       E-Mail Server (IMAP) das gescannt wird
-  --output string     Ausgabeordner für die LaTeX-Dateien (default "output")
-  --passwort string   Passwort des Kontos
-  --sent-to string    Adresse, an die die Frisenbriefe geschickt wurden (default "frisenbrief@avfrisia.de")
-  --version           gibt die Version aus und beendet sich
+  -all
+    	verarbeitet alle E-Mails, ohne die Filter anzuwenden
+  -datum string
+    	Datum, ab dem E-Mails gesucht werden. (Normalerweise Semesterbeginn)
+  -debug
+    	gibt Debug-Meldungen und den IMAP-Verkehr aus (Passwort wird geschwärzt)
+  -email string
+    	E-Mail Nutzer (Adresse)
+  -folder string
+    	IMAP-Ordner, der durchsucht wird (leer = alle Ordner)
+  -host string
+    	E-Mail Server (IMAP) das gescannt wird
+  -output string
+    	Ausgabeordner für die LaTeX-Dateien (default "output")
+  -passwort string
+    	Passwort des Kontos
+  -sent-to string
+    	Adresse, an die die Frisenbriefe geschickt wurden (default "frisenbrief@avfrisia.de")
+  -verbose
+    	gibt strukturierte Meldungen zu jedem Schritt aus
+  -version
+    	gibt die Version aus und beendet sich
 ```
 
 Wenn keine Argumente gegeben sind, wird interaktiv angefragt. Das Passwort wird dabei nicht mitgeechoed.
@@ -33,6 +45,16 @@ Wenn keine Argumente gegeben sind, wird interaktiv angefragt. Das Passwort wird 
 Standardmäßig durchsucht der Bot **alle Ordner** des Postfachs – auch die, in die Frisenbrief-E-Mails per Filterregel einsortiert wurden. Mit `--folder` lässt sich die Suche auf einen Ordner beschränken (z. B. `--folder INBOX`).
 
 Der Filter (`--sent-to`, `--datum`) wird vom Bot selbst angewendet, nachdem die Kopfzeilen aller E-Mails geladen wurden – so funktioniert er unabhängig von der Such-Implementierung des Servers und prüft `To`, `Cc`, `Delivered-To` und verwandte Kopfzeilen. Mit `--all` entfällt der Filter komplett. Mit `--debug` werden zusätzlich alle Filterentscheidungen protokolliert (jede verworfene E-Mail mit Begründung) sowie der gesamte IMAP-Verkehr.
+
+## Konsolenausgabe
+
+Während des Laufs zeigt eine einzige Statuszeile mit Spinner an, was der Bot gerade macht – vom Verbinden über das Durchsuchen der Ordner und das Herunterladen der E-Mails bis zur Konvertierung und Formatierung einzelner Dateien. Warnungen und Fehler erscheinen jederzeit sauber über der Statuszeile.
+
+Standardmäßig ist das alles: strukturierte Meldungen zu jedem Schritt gibt es nur mit `--verbose`. `--debug` schaltet zusätzlich die Debug-Ebene frei (inklusive der Filterentscheidungen und des IMAP-Verkehrs); in diesem Modus wird der Spinner ausgeblendet, damit der Rohverkehr lesbar bleibt. Ohne Terminal (z. B. in CI oder bei einer Umleitung) bleibt der Spinner unsichtbar und es erscheinen nur Meldungen. Am Ende gibt es eine Zusammenfassung, z. B.:
+
+```console
+Fertig: 25 E-Mails, 38 LaTeX-Dateien in output (1m12s)
+```
 
 ## Ausgabe
 

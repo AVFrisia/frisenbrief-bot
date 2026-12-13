@@ -13,13 +13,19 @@ var latexindentPath = sync.OnceValues(func() (string, error) {
 	return exec.LookPath("latexindent")
 })
 
+// missingWarn reports a missing latexindent a single time, no matter how
+// many files are processed afterwards.
+var missingWarn sync.Once
+
 // File runs latexindent on path, replacing it in place. A missing or
 // failing latexindent is logged instead of aborting: the unformatted file
 // is still usable.
 func File(path string) {
 	bin, err := latexindentPath()
 	if err != nil {
-		slog.Warn("latexindent nicht gefunden, überspringe Formatierung", "datei", path)
+		missingWarn.Do(func() {
+			slog.Warn("latexindent nicht gefunden, überspringe die Formatierung aller Dateien", "fehler", err)
+		})
 		return
 	}
 	cmd := exec.Command(bin, path, "-s", "-m", "-o", path)

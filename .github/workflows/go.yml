@@ -26,7 +26,9 @@ jobs:
         run: go test -v ./...
 
       - name: Lint
-        uses: golangci/golangci-lint-action@v6
+        uses: golangci/golangci-lint-action@v8
         with:
-          # Version is pinned by default to the latest supported by the action.
+          # v6 only runs golangci-lint v1, whose binary fails on the
+          # modern Go toolchain's export data; v8 runs the v2 line.
+          version: v2.15.0
           args: --timeout=5m

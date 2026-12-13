@@ -76,6 +76,28 @@ func TestParseDebugFlag(t *testing.T) {
 	}
 }
 
+func TestParseVerboseFlag(t *testing.T) {
+	args := []string{"--verbose", "--host", "imap.example.org", "--email", "bot@avfrisia.de",
+		"--passwort", "geheim", "--datum", "01-10-2021"}
+	opts, err := Parse(args, strings.NewReader(""), &strings.Builder{})
+	if err != nil {
+		t.Fatalf("Parse: %v", err)
+	}
+	if !opts.Verbose {
+		t.Errorf("--verbose not honored: %+v", opts)
+	}
+
+	// Without the flag it stays off: the default output is the spinner.
+	opts, err = Parse([]string{"--host", "imap.example.org", "--email", "bot@avfrisia.de",
+		"--passwort", "geheim", "--datum", "01-10-2021"}, strings.NewReader(""), &strings.Builder{})
+	if err != nil {
+		t.Fatalf("Parse: %v", err)
+	}
+	if opts.Verbose {
+		t.Errorf("Verbose set without --verbose: %+v", opts)
+	}
+}
+
 // openPTYPair returns a connected pseudo-terminal pair so tests can drive
 // Parse through a real terminal, exercising the no-echo password path.
 func openPTYPair(t *testing.T) (master, slave *os.File) {
