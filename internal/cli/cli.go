@@ -68,10 +68,10 @@ func Parse(args []string, in io.Reader, out io.Writer) (Options, error) {
 	}
 
 	reader := bufio.NewReader(in)
-	prompt(&opts.Host, "IMAP Server: ", reader, out, false)
-	prompt(&opts.Email, "E-Mail: ", reader, out, false)
-	prompt(&opts.Password, "Password: ", reader, out, true)
-	prompt(&datum, "Ab Datum (TT-MM-JJJJ): ", reader, out, false)
+	prompt(&opts.Host, "IMAP Server: ", in, reader, out, false)
+	prompt(&opts.Email, "E-Mail: ", in, reader, out, false)
+	prompt(&opts.Password, "Password: ", in, reader, out, true)
+	prompt(&datum, "Ab Datum (TT-MM-JJJJ): ", in, reader, out, false)
 
 	since, err := parseDatum(datum)
 	if err != nil {
@@ -91,22 +91,30 @@ func parseDatum(s string) (time.Time, error) {
 }
 
 // prompt fills target with a value read from in if it is still empty.
-func prompt(target *string, label string, in io.Reader, out io.Writer, hidden bool) {
+// raw is the underlying input, used to detect a terminal for hidden
+// prompts; lines is the shared buffered reader that all prompts read
+// their line from.
+func prompt(target *string, label string, raw io.Reader, lines *bufio.Reader, out io.Writer, hidden bool) {
 	if *target != "" {
 		return
 	}
 	fmt.Fprint(out, label)
 
-	if f, ok := in.(interface{ Fd() uintptr }); ok && hidden && term.IsTerminal(int(f.Fd())) {
-		// *os.File: read the password without echoing it.
-		pw, err := term.ReadPassword(int(f.Fd()))
-		if err == nil {
-			fmt.Fprintln(out)
-			*target = string(pw)
-			return
+	if hidden {
+		if f, ok := raw.(interface{ Fd() uintptr }); ok && lines.Buffered() == 0 && term.IsTerminal(int(f.Fd())) {
+			// A terminal: read the password without echoing it.
+			// Buffered input (e.g. pasted lines) is read normally
+			// instead, because ReadPassword reads straight from the
+			// file descriptor and would block on input that is
+			// already waiting in the buffer.
+			if pw, err := term.ReadPassword(int(f.Fd())); err == nil {
+				fmt.Fprintln(out)
+				*target = string(pw)
+				return
+			}
 		}
 	}
 
-	line, _ := bufio.NewReader(in).ReadString('\n')
+	line, _ := lines.ReadString('\n')
 	*target = strings.TrimRight(line, "\r\n")
 }
