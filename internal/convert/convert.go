@@ -14,8 +14,34 @@ import (
 // preserved, so editors know to check the original.
 const warningHeader = "% Achtung: Formatierung war nicht möglich.\r\n"
 
+// imageExtensions are the common image formats. Images cannot sensibly
+// become LaTeX text: they are never decoded, only archived as originals.
+var imageExtensions = map[string]bool{
+	"avif": true,
+	"bmp":  true,
+	"gif":  true,
+	"heic": true,
+	"heif": true,
+	"jpeg": true,
+	"jpg":  true,
+	"png":  true,
+	"svg":  true,
+	"tif":  true,
+	"tiff": true,
+	"webp": true,
+}
+
+// IsImage reports whether ext is a common image format that From does not
+// convert. The extension is matched case-insensitively, with or without
+// the leading dot.
+func IsImage(ext string) bool {
+	return imageExtensions[strings.ToLower(strings.TrimPrefix(ext, "."))]
+}
+
 // From converts content with the given file extension to LaTeX source.
 // The extension is matched case-insensitively without the leading dot.
+// Common image formats are not converted; callers can detect them with
+// IsImage and skip them instead.
 func From(ext string, content []byte) (string, error) {
 	ext = strings.ToLower(strings.TrimPrefix(ext, "."))
 	switch ext {
