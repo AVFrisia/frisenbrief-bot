@@ -8,6 +8,7 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"os"
 	"strings"
 	"time"
 
@@ -25,6 +26,11 @@ var ErrVersion = errors.New("version requested")
 
 // defaultSentTo is the address the Frisenbrief submissions go to.
 const defaultSentTo = "frisenbrief@avfrisia.de"
+
+// envPassword lets scripts and containers provide the password without
+// putting it on the command line, where ps and the shell history would
+// expose it. It is only consulted when --passwort is unset.
+const envPassword = "IMAP_PASSWORD"
 
 // Options holds everything the bot needs to run.
 type Options struct {
@@ -53,7 +59,7 @@ func Parse(args []string, in io.Reader, out io.Writer) (Options, error) {
 	var datum string
 	fs.StringVar(&opts.Host, "host", "", "E-Mail Server (IMAP) das gescannt wird")
 	fs.StringVar(&opts.Email, "email", "", "E-Mail Nutzer (Adresse)")
-	fs.StringVar(&opts.Password, "passwort", "", "Passwort des Kontos")
+	fs.StringVar(&opts.Password, "passwort", "", "Passwort des Kontos (alternativ Umgebungsvariable "+envPassword+")")
 	fs.StringVar(&opts.SentTo, "sent-to", defaultSentTo, "Adresse, an die die Frisenbriefe geschickt wurden")
 	fs.StringVar(&opts.Output, "output", "output", "Ausgabeordner für die LaTeX-Dateien")
 	fs.StringVar(&opts.Folder, "folder", "", "IMAP-Ordner, der durchsucht wird (leer = alle Ordner)")
@@ -69,6 +75,10 @@ func Parse(args []string, in io.Reader, out io.Writer) (Options, error) {
 	if *version {
 		_, _ = fmt.Fprintf(out, "frisenbrief-bot %s\n", Version)
 		return Options{}, ErrVersion
+	}
+
+	if opts.Password == "" {
+		opts.Password = os.Getenv(envPassword)
 	}
 
 	reader := bufio.NewReader(in)

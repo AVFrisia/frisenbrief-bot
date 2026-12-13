@@ -57,7 +57,11 @@ func From(ext string, content []byte) (string, error) {
 	case "doc":
 		return fallback("antiword", content, "-m", "UTF-8.txt")
 	}
-	if !pandocInputFormats()[ext] {
+	formats, err := pandocInputFormats()
+	if err != nil {
+		return "", fmt.Errorf("pandoc ist nicht verfügbar: %w", err)
+	}
+	if !formats[ext] {
 		return "", fmt.Errorf("kein Konverter für .%s", ext)
 	}
 	// Pandoc already produces LaTeX; its output must not be escaped again.
@@ -88,16 +92,16 @@ func fallback(command string, content []byte, args ...string) (string, error) {
 
 // pandocInputFormats returns the input formats this pandoc supports,
 // queried once. Mirror of the old bot's pypandoc.get_pandoc_formats().
-var pandocInputFormats = sync.OnceValue(func() map[string]bool {
+var pandocInputFormats = sync.OnceValues(func() (map[string]bool, error) {
 	out, err := run(exec.Command("pandoc", "--list-input-formats"))
 	if err != nil {
-		return nil
+		return nil, err
 	}
 	formats := make(map[string]bool)
 	for _, line := range strings.Fields(string(out)) {
 		formats[strings.ToLower(line)] = true
 	}
-	return formats
+	return formats, nil
 })
 
 // withTempFile writes content to a temporary file, calls fn with its path

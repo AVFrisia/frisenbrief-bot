@@ -26,8 +26,17 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     texlive-extra-utils \
     && rm -rf /var/lib/apt/lists/*
 
+# A dedicated unprivileged user runs the bot. The output folder is
+# created up front and owned by that user, so a bind mount only needs
+# matching permissions on the host side.
+RUN useradd --create-home --uid 1000 frisia \
+    && mkdir /usr/src/app/output \
+    && chown frisia:frisia /usr/src/app/output
+
 WORKDIR /usr/src/app
 
 COPY --from=build /out/frisenbrief-bot /usr/local/bin/frisenbrief-bot
+
+USER frisia
 
 ENTRYPOINT [ "frisenbrief-bot" ]
