@@ -1,0 +1,78 @@
+version: 2
+
+project_name: frisenbrief-bot
+
+# Run the test suite before any release or snapshot build.
+before:
+  hooks:
+    - go test ./...
+
+builds:
+  # One static binary per target, built like the Dockerfile builds it.
+  - main: ./cmd/frisenbrief-bot
+    binary: frisenbrief-bot
+    targets:
+      - linux_amd64
+      - linux_arm64
+      - darwin_amd64
+      - darwin_arm64
+      - windows_amd64
+    env:
+      - CGO_ENABLED=0
+    flags:
+      - -trimpath
+    ldflags:
+      - -s -w -X github.com/AVFrisia/frisenbrief-bot/internal/cli.Version={{.Version}}
+
+archives:
+  # frisenbrief-bot-2.0.0-macos-arm64.tar.gz etc. — "macos" instead of the
+  # Go name "darwin", a .zip for Windows, everything else .tar.gz. Each
+  # archive wraps a single folder with the binary, README and LICENSE.
+  - formats: [ tar.gz ]
+    format_overrides:
+      - goos: windows
+        formats: [ zip ]
+    name_template: "{{ .ProjectName }}-{{ .Version }}-{{ if eq .Os \"darwin\" }}macos{{ else }}{{ .Os }}{{ end }}-{{ .Arch }}"
+    wrap_in_directory: true
+    files:
+      - README.md
+      - LICENSE
+
+checksum:
+  name_template: checksums.txt
+
+snapshot:
+  # Manual workflow runs have no tag; the commit SHA keeps the test
+  # artifacts identifiable.
+  version_template: "{{ .ShortCommit }}"
+
+changelog:
+  sort: asc
+  filters:
+    exclude:
+      - '^Merge pull request'
+      - '^Merge branch'
+
+release:
+  name_template: "Frisenbrief-Bot {{.Tag}}"
+  # Download help for inexperienced users: which file belongs to which
+  # system and what to do about the unsigned-binary warnings. The header
+  # is prepended to the generated changelog.
+  header: |
+    ## Welche Datei für welches System?
+
+    | Datei | Geeignet für |
+    | --- | --- |
+    | `frisenbrief-bot-{{ .Version }}-windows-amd64.zip` | Windows (64-Bit) |
+    | `frisenbrief-bot-{{ .Version }}-macos-arm64.tar.gz` | Mac mit Apple-Chip (M1 oder neuer) |
+    | `frisenbrief-bot-{{ .Version }}-macos-amd64.tar.gz` | älterer Mac mit Intel-Prozessor |
+    | `frisenbrief-bot-{{ .Version }}-linux-amd64.tar.gz` | Linux (64-Bit) |
+    | `frisenbrief-bot-{{ .Version }}-linux-arm64.tar.gz` | Linux auf ARM, z. B. Raspberry Pi |
+
+    Die Datei entpacken: Der Ordner enthält das Programm (`frisenbrief-bot`, unter Windows `frisenbrief-bot.exe`) und eine README mit allen Optionen.
+
+    ## Erster Start
+
+    - **Windows:** Der SmartScreen kann warnen, weil das Programm nicht signiert ist — „Weitere Informationen“ → „Trotzdem ausführen“.
+    - **macOS:** macOS blockiert Programme unbekannter Herkunft. Rechtsklick auf `frisenbrief-bot` → „Öffnen“ → nochmals „Öffnen“.
+    - Die SHA256-Prüfsummen aller Dateien stehen in `checksums.txt`.

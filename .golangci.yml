@@ -1,0 +1,10 @@
+version: "2"
+
+linters:
+  settings:
+    staticcheck:
+      checks:
+        - all
+        # User-facing strings (errors, prompts) are German by convention,
+        # so they legitimately start with a capitalized noun.
+        - -ST1005
