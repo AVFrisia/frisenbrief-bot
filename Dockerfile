@@ -18,6 +18,9 @@ RUN CGO_ENABLED=0 go build -trimpath \
 FROM debian:bookworm-slim
 
 ARG DEBIAN_FRONTEND=noninteractive
+# The converter packages stay unpinned: exact versions go stale with every
+# bookworm point release and would break the build.
+# hadolint ignore=DL3008
 RUN apt-get update && apt-get install -y --no-install-recommends \
     ca-certificates \
     pandoc \
