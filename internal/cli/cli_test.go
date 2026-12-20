@@ -12,6 +12,15 @@ import (
 	"golang.org/x/sys/unix"
 )
 
+// argsFor builds the argument list most Parse tests start from: host,
+// email, password and date are passed as flags so that nothing is
+// prompted, with any extra flags appended.
+func argsFor(extra ...string) []string {
+	args := []string{"--host", "imap.example.org", "--email", "bot@avfrisia.de",
+		"--passwort", "geheim", "--datum", "01-10-2021"}
+	return append(args, extra...)
+}
+
 func TestParseDatum(t *testing.T) {
 	d, err := parseDatum("01-10-2021")
 	if err != nil {
@@ -46,8 +55,7 @@ func TestParsePromptsForMissing(t *testing.T) {
 }
 
 func TestParseKeepsProvidedFlags(t *testing.T) {
-	args := []string{"--host", "imap.example.org", "--email", "bot@avfrisia.de",
-		"--passwort", "geheim", "--datum", "01-10-2021", "--output", "artikel"}
+	args := argsFor("--output", "artikel")
 	opts, err := Parse(args, strings.NewReader(""), &strings.Builder{})
 	if err != nil {
 		t.Fatalf("Parse: %v", err)
@@ -91,8 +99,7 @@ func TestParseVersion(t *testing.T) {
 }
 
 func TestParseDebugFlag(t *testing.T) {
-	args := []string{"--debug", "--all", "--host", "imap.example.org", "--email", "bot@avfrisia.de",
-		"--passwort", "geheim", "--datum", "01-10-2021"}
+	args := argsFor("--debug", "--all")
 	opts, err := Parse(args, strings.NewReader(""), &strings.Builder{})
 	if err != nil {
 		t.Fatalf("Parse: %v", err)
@@ -103,8 +110,7 @@ func TestParseDebugFlag(t *testing.T) {
 }
 
 func TestParseVerboseFlag(t *testing.T) {
-	args := []string{"--verbose", "--host", "imap.example.org", "--email", "bot@avfrisia.de",
-		"--passwort", "geheim", "--datum", "01-10-2021"}
+	args := argsFor("--verbose")
 	opts, err := Parse(args, strings.NewReader(""), &strings.Builder{})
 	if err != nil {
 		t.Fatalf("Parse: %v", err)
@@ -114,8 +120,7 @@ func TestParseVerboseFlag(t *testing.T) {
 	}
 
 	// Without the flag it stays off: the default output is the spinner.
-	opts, err = Parse([]string{"--host", "imap.example.org", "--email", "bot@avfrisia.de",
-		"--passwort", "geheim", "--datum", "01-10-2021"}, strings.NewReader(""), &strings.Builder{})
+	opts, err = Parse(argsFor(), strings.NewReader(""), &strings.Builder{})
 	if err != nil {
 		t.Fatalf("Parse: %v", err)
 	}
