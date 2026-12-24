@@ -5,7 +5,7 @@
 
 Konvertiert Mailanhänge nach LaTeX.
 
-Der Bot ist in Go geschrieben: Er loggt sich per IMAP ein, holt alle Mails ab, die seit einem Stichtag an die Frisenbrief-Adresse geschickt wurden, speichert deren Anhänge und konvertiert sie – mehrfach parallel – zu LaTeX.
+Der Bot ist in Go geschrieben und hat zwei Betriebsarten: Als normaler Lauf (`run`, auch ohne Unterbefehl) loggt er sich per IMAP ein, holt alle Mails ab, die seit einem Stichtag an die Frisenbrief-Adresse geschickt wurden, speichert deren Anhänge und konvertiert sie – mehrfach parallel – zu LaTeX. Als Daemon (`daemon`) beobachtet er das Postfach dauerhaft und leitet jede neue Frisenbrief-E-Mail mit den konvertierten Anhängen automatisch an die Gemeinschafts-Adresse zurück.
 
 ## Download
 
@@ -46,6 +46,62 @@ Standardmäßig durchsucht der Bot **alle Ordner** des Postfachs – auch die, i
 
 Der Filter (`--sent-to`, `--datum`) wird vom Bot selbst angewendet, nachdem die Kopfzeilen aller Mails geladen wurden – so funktioniert er unabhängig von der Such-Implementierung des Servers und prüft `To`, `Cc`, `Delivered-To` und verwandte Kopfzeilen.
 Mit `--all` entfällt der Filter komplett. Mit `--debug` werden zusätzlich alle Filterentscheidungen protokolliert (jede verworfene Mail mit Begründung) sowie der gesamte IMAP-Verkehr.
+
+## Daemon
+
+Der Unterbefehl `daemon` macht aus dem Bot einen Dienst: Er beobachtet die konfigurierten IMAP-Ordner dauerhaft, konvertiert die Anhänge jeder neuen Frisenbrief-E-Mail und **leitet die E-Mail direkt an die Gemeinschafts-Adresse weiter** – die Originale inklusive, plus die erzeugten LaTeX-Dateien. So landet die aufbereitete Mail automatisch bei allen, die die gemeinsame Adresse abonnieren.
+
+```console
+[johannes@kirby frisenbrief-bot]$ frisenbrief-bot daemon -h
+Usage of frisenbrief-bot daemon:
+  -empfaenger string
+        Adresse, an die die konvertierten E-Mails geschickt werden (leer = wie --sent-to)
+  -email string
+        E-Mail Nutzer (Adresse)
+  -folders string
+        IMAP-Ordner, die beobachtet werden (durch Komma getrennt) (default "INBOX")
+  -host string
+        E-Mail Server (IMAP und SMTP) der benutzt wird
+  -intervall duration
+        spätestens nach dieser Zeit wird neu nach E-Mails gesucht (z. B. 5m) (default 5m0s)
+  -passwort string
+        Passwort des Kontos (alternativ Umgebungsvariable IMAP_PASSWORD)
+  -sent-to string
+        Adresse, an die die Frisenbriefe geschickt wurden (default "frisenbrief@avfrisia.de")
+  -smtp-port int
+        SMTP-Port des Servers (587 mit STARTTLS, 465 mit implizitem TLS) (default 587)
+  -state string
+        Datei, in der der verarbeitete Stand jedes Ordners gespeichert wird (default "frisenbrief-bot.state.json")
+  ...
+```
+
+Wie das funktioniert:
+
+- **Neue Mails** werden über die IMAP-IDLE-Erweiterung gemeldet; spätestens nach `--intervall` schaut der Bot von sich aus nochmal nach (Server ohne IDLE fragen nur zyklisch).
+- **Nichts doppelt, nichts verloren:** Der Bot merkt sich pro Ordner die höchste verarbeitete UID in der `--state`-Datei. Eine Mail gilt erst als erledigt, wenn sie erfolgreich weitergeleitet wurde — eine fehlgeschlagene Zustellung wird automatisch wiederholt. Beim ersten Start (oder nachdem der Ordner auf dem Server neu angelegt wurde) beginnt der Daemon bei *jetzt*: Alles, was vorher angekommen ist, wird nicht nachgereicht; dafür gibt es den normalen Lauf (`frisenbrief-bot run …`).
+- **Das Passwort wird wiederverwendet:** Versand läuft über denselben Server und denselben Account wie der Abruf (SMTP, Port 587 mit STARTTLS bzw. 465 mit implizitem TLS). Die weitergeleitete Mail wird als Antwort auf die Original-Mail aufgebaut (`In-Reply-To`/`References`), Antworten gehen per `Reply-To` an die ursprüngliche Absenderin bzw. den ursprünglichen Absender.
+- **Umgebungsvariablen statt Flags:** `--host`, `--email` und `--passwort` können auch über `IMAP_HOST`, `IMAP_EMAIL` und `IMAP_PASSWORD` gesetzt werden — Flags gewinnen. Genau so ist die systemd-Einheit unten konfiguriert. Der Daemon protokolliert jeden Schritt auf Info-Ebene; `--debug` schaltet zusätzlich die Debug-Meldungen frei.
+
+### Als systemd-Dienst installieren
+
+Im Repository liegt `frisenbrief-bot.service`. Vorgehen:
+
+```console
+[johannes@kirby frisenbrief-bot]$ sudo useradd --system --home /var/lib/frisenbrief-bot frisenbrief
+[johannes@kirby frisenbrief-bot]$ sudo mkdir -p /var/lib/frisenbrief-bot /etc/frisenbrief-bot
+[johannes@kirby frisenbrief-bot]$ sudo chown frisenbrief:frisenbrief /var/lib/frisenbrief-bot
+[johannes@kirby frisenbrief-bot]$ sudo tee /etc/frisenbrief-bot/frisenbrief-bot.env >/dev/null <<'EOF'
+IMAP_HOST=mail.example.org
+IMAP_EMAIL=bot@avfrisia.de
+IMAP_PASSWORD=…geheim…
+EOF
+[johannes@kirby frisenbrief-bot]$ sudo chmod 600 /etc/frisenbrief-bot/frisenbrief-bot.env
+[johannes@kirby frisenbrief-bot]$ sudo cp frisenbrief-bot.service /etc/systemd/system/
+[johannes@kirby frisenbrief-bot]$ sudo systemctl daemon-reload
+[johannes@kirby frisenbrief-bot]$ sudo systemctl enable --now frisenbrief-bot.service
+```
+
+Die Einheit startet den Daemon mit `--state /var/lib/frisenbrief-bot/state.json`; Server, Account und Passwort kommen aus der Umgebungsdatei. Wer weitere Optionen braucht (etwa `--folders` oder `--empfaenger`), hängt sie per Drop-In an (`systemctl edit frisenbrief-bot`). In der Einheit ist eine Standard-Härtung aktiv (Schreibzugriff nur auf das Zustandsverzeichnis, kein Privilegien-Wechsel, privates `/tmp`).
 
 ## Konsolenausgabe
 

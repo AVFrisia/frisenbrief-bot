@@ -5,14 +5,13 @@ Notes for AI coding agents working on this repository.
 ## Project
 
 Frisenbrief-Bot fetches mails sent to the Frisenbrief address over IMAP and converts their attachments to LaTeX, sorted by sender and subject.
-Pipeline: `cmd/frisenbrief-bot/main.go` → `internal/cli` (flags + interactive prompts) → `internal/fetch` (IMAP, streams over a channel) →
-`internal/process` (worker pool, writes each mail's attachments + LaTeX under `output/`) → `internal/convert` → `internal/touchup` (latexindent).
-
-This branch is the Go rewrite; `main` still holds the old Python implementation (poetry). Don't use files on `main` as a reference for the current code.
+Two modes behind subcommands (`cli.Split` dispatches in `cmd/frisenbrief-bot/main.go`):
+- `run` (default, bare invocation): the one-off pipeline — `cmd/frisenbrief-bot/main.go` → `internal/cli` (flags + interactive prompts) → `internal/fetch` (IMAP, streams over a channel) → `internal/process` (worker pool, writes each mail's attachments + LaTeX under `output/`) → `internal/convert` → `internal/touchup` (latexindent).
+- `daemon` (the core mode going forward): `internal/daemon` watches the configured folders with one persistent IMAP connection each (`internal/fetch` session: incremental UID fetch + IMAP IDLE with poll fallback), converts in memory via `process.Convert`, and forwards every new mail to the shared inbox via `internal/forward` (SMTP, same host and credentials as IMAP). Progress lives in `internal/state` (per-folder UIDVALIDITY + last-seen UID, JSON, atomic save).
 
 ## Commands
 
-- Run: `go run ./cmd/frisenbrief-bot`. Missing flag values (`--host`, `--email`, `--passwort`, `--datum`) are prompted interactively; the password is read without echo, so the program needs a real terminal or piped stdin.
+- Run: `go run ./cmd/frisenbrief-bot` (one-off) or `go run ./cmd/frisenbrief-bot daemon --host … --email …` (service). The daemon takes host, email and password from `IMAP_HOST`, `IMAP_EMAIL` and `IMAP_PASSWORD` when the flags are unset (flags win) — that is how the shipped `frisenbrief-bot.service` is configured. Missing `run` flag values (`--host`, `--email`, `--passwort`, `--datum`) are prompted interactively; the password is read without echo, so the program needs a real terminal or piped stdin. The daemon never prompts.
 - Verify like CI does (`.github/workflows/go.yml`): `go test -race -v ./...`, `go build -v ./...`, then `golangci-lint run --timeout=5m`. Run all three before pushing.
 - Tests are offline unit tests; no IMAP server or credentials needed.
 
@@ -26,6 +25,12 @@ This branch is the Go rewrite; `main` still holds the old Python implementation 
 - The `--sent-to`/`--datum` filter is applied client-side after fetching headers (To, Cc, Bcc, Resent-To, Delivered-To, X-Original-To), deliberately not via IMAP SEARCH — server behavior varies and filter decisions must show up in the `--debug` log. Don't replace it with a server-side search.
 - `--version` returns the sentinel `cli.ErrVersion`; `main()` treats it as success.
 - User-facing strings (prompts, errors, usage text) are German, including Germanized flag names and the `TT-MM-JJJJ` date format (Go layout `02-01-2006`); code comments are English. Preserve that split.
+- Subcommands: `cli.Split` treats a missing first argument, a flag or `run` as the one-off pipeline; any other non-flag first argument is an error (no silent fallback). `ParseDaemon` never prompts — a service must start without a terminal; missing values are a German error instead. It falls back to `IMAP_HOST`/`IMAP_EMAIL`/`IMAP_PASSWORD` for host, email and password (flags win) and has no `--verbose`: the daemon logs every step on Info level, `--debug` adds Debug.
+- Daemon watermark policy (`internal/daemon`): a mail counts as processed only after a successful forward (`forward.Sender`); on SMTP failure the cycle stops at that mail and retries it after the next wait, so later mails are re-fetched but never double-sent. Rejected and attachment-less mails count as decided. The first run snapshots UIDNext-1 ("start from now") into the state file; a changed UIDVALIDITY resets the folder the same way. `runDaemon` probes state writability at startup and refuses to start otherwise.
+- The forward builds on the original mail: `From` is the bot account (SPF), `Reply-To`/`In-Reply-To`/`References` come from the original headers (`fetch.Message` carries them), and attachments are originals plus the `process.Convert` results. `process.Convert` is the shared in-memory core; `process.Email` (disk) and the daemon both build on it, and `process.Touchup` round-trips latexindent through a temp file for the daemon path.
+- SMTP (`internal/forward`): same host/credentials as IMAP, port 587 STARTTLS (default) or 465 implicit TLS; `New` strips an IMAP port suffix from `--host`. `Render` builds the RFC 5322 message with go-message/mail. The tests run a real local go-smtp server (with `AuthSession` PLAIN) for both TLS paths — keep that offline.
+- Daemon robustness: the poll interval bounds most failure modes, but an `client.Idle()` call against a silently dead connection (no TCP RST) can block indefinitely — the connection was healthy moments before, so the window is small. If this ever bites, a bounded IDLE-acknowledgement wait is the fix.
+- On NixOS dev machines, plain `go test` may fail with `fork/exec …/x.test: no such file or directory` for packages that pull in `net` (cgo dynamic linking against a stale interpreter path). Run `CGO_ENABLED=0 go test ./...` locally, or `go test -race` (works with CGO); CI on Ubuntu is unaffected and runs the race detector.
 
 ## CI notes
 

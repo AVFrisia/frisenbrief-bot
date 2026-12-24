@@ -1,0 +1,48 @@
+# systemd unit for the frisenbrief-bot daemon. Install with:
+#   sudo cp frisenbrief-bot.service /etc/systemd/system/
+#   sudo systemctl daemon-reload
+# and put the configuration into /etc/frisenbrief-bot/frisenbrief-bot.env:
+#   IMAP_HOST=mail.example.org
+#   IMAP_EMAIL=bot@avfrisia.de
+#   IMAP_PASSWORD=...
+[Unit]
+Description=Frisenbrief-Bot (Daemon)
+Documentation=https://github.com/AVFrisia/frisenbrief-bot
+# Only fetch mail when the network is actually up.
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=simple
+User=frisenbrief
+Group=frisenbrief
+# The password comes from the environment file, never from the unit:
+# units are world-readable, the env file can be chmod 600.
+EnvironmentFile=/etc/frisenbrief-bot/frisenbrief-bot.env
+WorkingDirectory=/var/lib/frisenbrief-bot
+ExecStart=/usr/local/bin/frisenbrief-bot daemon --state /var/lib/frisenbrief-bot/state.json
+# A failed forward is retried by the daemon itself; a restart is for a
+# dead process. Give the connection a moment to come back first.
+Restart=on-failure
+RestartSec=10s
+# Forwarded mail is only marked processed after the send succeeded, so a
+# SIGTERM between send and state save may forward one mail twice after a
+# restart. Stop politely: the daemon finishes the mail in flight.
+KillSignal=SIGTERM
+TimeoutStopSec=30s
+
+# Hardening: the daemon needs its state directory, the network and
+# nothing else.
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+ProtectClock=true
+RestrictSUIDSGID=true
+ReadWritePaths=/var/lib/frisenbrief-bot
+
+[Install]
+WantedBy=multi-user.target

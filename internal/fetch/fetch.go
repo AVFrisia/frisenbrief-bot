@@ -62,11 +62,20 @@ type Attachment struct {
 
 // Message is a parsed email with its attachments.
 type Message struct {
-	UID         imap.UID
-	Folder      string
-	Subject     string
-	Sender      string
-	Recipient   string
+	UID     imap.UID
+	Folder  string
+	Subject string
+	Sender  string
+	// SenderAddress is the bare address of the first From entry, without
+	// the display name.
+	SenderAddress string
+	Recipient     string
+	// MessageID, ReplyTo, References and Date carry the header fields the
+	// forward needs to thread its mail into the original conversation.
+	MessageID   string
+	ReplyTo     string // bare address of the first Reply-To entry
+	References  string // original References header, verbatim
+	Date        string // raw Date header, empty when missing
 	Attachments []Attachment
 }
 
@@ -96,7 +105,7 @@ type Options struct {
 // Individual messages that cannot be read are logged and skipped; an
 // error is only returned when the session itself fails.
 func Stream(ctx context.Context, opts Options, out chan<- *Message) (int, error) {
-	client, err := dial(opts.Host, opts.Debug)
+	client, err := dial(opts.Host, opts.Debug, nil)
 	if err != nil {
 		return 0, fmt.Errorf("Verbindung zu %s fehlgeschlagen: %w", opts.Host, err)
 	}
@@ -151,7 +160,7 @@ func Stream(ctx context.Context, opts Options, out chan<- *Message) (int, error)
 			sets = seqBatches(selected.NumMessages)
 		} else {
 			ui.Setf("Prüfe E-Mails in %s …", folder)
-			envelopes, err := fetchEnvelopes(ctx, client, folder, selected.NumMessages)
+			envelopes, err := fetchEnvelopes(ctx, client, folder, seqBatches(selected.NumMessages))
 			if err != nil {
 				return delivered, err
 			}
@@ -196,12 +205,13 @@ func Stream(ctx context.Context, opts Options, out chan<- *Message) (int, error)
 
 // dial connects with implicit TLS and adds the default port if needed.
 // With debug set, the raw IMAP traffic is logged to the console writer,
-// with the LOGIN arguments masked.
-func dial(host string, debug bool) (*imapclient.Client, error) {
+// with the LOGIN arguments masked. unilateral receives unsolicited
+// server data; nil disables the callbacks.
+func dial(host string, debug bool, unilateral *imapclient.UnilateralDataHandler) (*imapclient.Client, error) {
 	if _, _, err := net.SplitHostPort(host); err != nil {
 		host = net.JoinHostPort(host, imapPort)
 	}
-	options := &imapclient.Options{}
+	options := &imapclient.Options{UnilateralDataHandler: unilateral}
 	if debug {
 		options.DebugWriter = &maskingWriter{w: ui.Writer()}
 	}
@@ -256,11 +266,11 @@ func (e envelope) matches(sentTo string, since time.Time) (bool, string) {
 	return true, ""
 }
 
-// fetchEnvelopes fetches the filter headers of every message in the
-// currently selected folder.
-func fetchEnvelopes(ctx context.Context, client *imapclient.Client, folder string, total uint32) ([]envelope, error) {
+// fetchEnvelopes fetches the filter headers of the messages described by
+// sets from the currently selected folder.
+func fetchEnvelopes(ctx context.Context, client *imapclient.Client, folder string, sets []imap.NumSet) ([]envelope, error) {
 	var envelopes []envelope
-	for _, set := range seqBatches(total) {
+	for _, set := range sets {
 		if err := ctx.Err(); err != nil {
 			return nil, err
 		}
@@ -448,6 +458,7 @@ func parseMessage(raw []byte) (*Message, error) {
 		if msg.Sender == "" {
 			msg.Sender = from[0].Address
 		}
+		msg.SenderAddress = from[0].Address
 	}
 	if to, err := reader.Header.AddressList("To"); err == nil && len(to) > 0 {
 		msg.Recipient = to[0].Address
@@ -455,6 +466,12 @@ func parseMessage(raw []byte) (*Message, error) {
 	if subject, err := reader.Header.Text("Subject"); err == nil && strings.TrimSpace(subject) != "" {
 		msg.Subject = subject
 	}
+	msg.MessageID = strings.TrimSpace(reader.Header.Get("Message-Id"))
+	if replyTo, err := reader.Header.AddressList("Reply-To"); err == nil && len(replyTo) > 0 {
+		msg.ReplyTo = replyTo[0].Address
+	}
+	msg.References = strings.TrimSpace(reader.Header.Get("References"))
+	msg.Date = reader.Header.Get("Date")
 
 	for {
 		part, err := reader.NextPart()
