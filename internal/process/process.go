@@ -1,6 +1,7 @@
-// Package process turns fetched messages into LaTeX files on disk: it
-// saves the original attachments, converts each attachment and prepends
-// the metadata header the editors rely on.
+// Package process turns fetched messages into LaTeX: it converts each
+// attachment in memory, optionally saves the originals and the converted
+// files on disk (one-off run), and prepends the metadata header the
+// editors rely on.
 package process
 
 import (
@@ -62,19 +63,44 @@ func Email(outDir string, msg *fetch.Message) []string {
 		slog.Error("Ordner konnte nicht erstellt werden", "ordner", folder, "fehler", err)
 		return nil
 	}
+	for _, att := range msg.Attachments {
+		saveOriginal(folder, sanitizeFilename(att.Filename), att.Content)
+	}
 
 	var texFiles []string
+	for _, file := range Convert(msg) {
+		path := filepath.Join(folder, file.Name)
+		if err := os.WriteFile(path, file.Content, 0o644); err != nil {
+			slog.Error("LaTeX-Datei konnte nicht geschrieben werden", "datei", path, "fehler", err)
+			continue
+		}
+		texFiles = append(texFiles, path)
+	}
+	return texFiles
+}
+
+// Converted is one attachment turned into LaTeX, held in memory so it can
+// either be written to disk (one-off run) or attached to a mail (daemon).
+type Converted struct {
+	Name    string
+	Content []byte
+}
+
+// Convert turns every convertible attachment of msg into LaTeX in memory
+// and prepends the metadata header the editors rely on. Images are
+// skipped: they stay images, and the daemon forwards their original
+// instead. Failures on single attachments are logged and skipped, like
+// every other per-attachment problem.
+func Convert(msg *fetch.Message) []Converted {
+	var files []Converted
 	for _, att := range msg.Attachments {
 		name := sanitizeFilename(att.Filename)
-		saveOriginal(folder, name, att.Content)
-
 		if convert.IsImage(extension(name)) {
-			// Images stay images: the archived original is the record, so
-			// they are skipped before a converter is even looked for.
+			// Images stay images: they are skipped before a converter
+			// is even looked for.
 			slog.Debug("Bild übersprungen", "datei", name)
 			continue
 		}
-
 		ui.Setf("Konvertiere %s …", name)
 		latex, err := convert.From(extension(name), att.Content)
 		if err != nil {
@@ -82,15 +108,35 @@ func Email(outDir string, msg *fetch.Message) []string {
 			continue
 		}
 		slog.Info("Konvertiert", "datei", name)
-
-		path := filepath.Join(folder, texName(name))
-		if err := os.WriteFile(path, []byte(header(msg)+latex), 0o644); err != nil {
-			slog.Error("LaTeX-Datei konnte nicht geschrieben werden", "datei", path, "fehler", err)
-			continue
-		}
-		texFiles = append(texFiles, path)
+		files = append(files, Converted{Name: texName(name), Content: []byte(header(msg) + latex)})
 	}
-	return texFiles
+	return files
+}
+
+// Touchup runs latexindent over a converted file held in memory. The
+// content is round-tripped through a temporary file because latexindent
+// only works on paths. A missing or failing latexindent returns the input
+// unchanged, matching the on-disk behavior of touchup.File.
+func Touchup(name string, latex []byte) []byte {
+	dir, err := os.MkdirTemp("", "frisenbrief-")
+	if err != nil {
+		slog.Warn("Temporärer Ordner konnte nicht erstellt werden, überspringe die Formatierung", "fehler", err)
+		return latex
+	}
+	defer func() { _ = os.RemoveAll(dir) }()
+
+	path := filepath.Join(dir, name)
+	if err := os.WriteFile(path, latex, 0o644); err != nil {
+		slog.Warn("LaTeX-Datei konnte nicht zwischengespeichert werden, überspringe die Formatierung", "datei", path, "fehler", err)
+		return latex
+	}
+	touchup.File(path)
+	formatted, err := os.ReadFile(path)
+	if err != nil {
+		slog.Warn("Formatierte Datei konnte nicht gelesen werden", "datei", path, "fehler", err)
+		return latex
+	}
+	return formatted
 }
 
 // saveOriginal writes the untouched attachment into folder/original.

@@ -32,6 +32,32 @@ const defaultSentTo = "frisenbrief@avfrisia.de"
 // expose it. It is only consulted when --passwort is unset.
 const envPassword = "IMAP_PASSWORD"
 
+// envHost and envEmail complete the same pattern for the daemon's
+// non-secret configuration, so a systemd unit can keep everything in its
+// environment file. Flags win over all three.
+const (
+	envHost  = "IMAP_HOST"
+	envEmail = "IMAP_EMAIL"
+)
+
+// Command names accepted on the command line.
+const (
+	// CommandRun is the one-off pipeline: fetch everything since a date,
+	// convert it and write the LaTeX files to the output folder.
+	CommandRun = "run"
+	// CommandDaemon is the service mode: watch the configured folders,
+	// convert every new Frisenbrief and forward it to the shared inbox.
+	CommandDaemon = "daemon"
+)
+
+// defaults of the daemon flags. The state file lives next to the working
+// directory so a systemd unit can point --state at /var/lib explicitly.
+const (
+	defaultInterval  = 5 * time.Minute
+	defaultSMTPPort  = 587
+	defaultStatePath = "frisenbrief-bot.state.json"
+)
+
 // Options holds everything the bot needs to run.
 type Options struct {
 	Host     string
@@ -93,6 +119,133 @@ func Parse(args []string, in io.Reader, out io.Writer) (Options, error) {
 	}
 	opts.Since = since
 	return opts, nil
+}
+
+// Split splits args into a subcommand and the flags that follow it. The
+// one-off pipeline is the default: it runs when the first argument is
+// missing, a flag or "run". An unknown non-flag argument is rejected —
+// silently running the one-off pipeline over a typo like "daemn" would
+// surprise the caller.
+func Split(args []string) (string, []string, error) {
+	if len(args) == 0 {
+		return CommandRun, args, nil
+	}
+	switch args[0] {
+	case CommandRun:
+		return CommandRun, args[1:], nil
+	case CommandDaemon:
+		return CommandDaemon, args[1:], nil
+	}
+	if strings.HasPrefix(args[0], "-") {
+		return CommandRun, args, nil
+	}
+	return "", nil, fmt.Errorf("unbekannter Unterbefehl %q – verfügbar sind %q und %q",
+		args[0], CommandRun, CommandDaemon)
+}
+
+// DaemonOptions holds everything the daemon needs to run continuously.
+type DaemonOptions struct {
+	Host     string
+	Email    string
+	Password string
+	// SentTo is the address an incoming mail must name to be processed.
+	SentTo string
+	// Recipient is the address the converted mail is forwarded to.
+	Recipient string
+	// Folders are the IMAP folders watched for new mail.
+	Folders []string
+	// Interval is how often new mail is polled at the latest; between
+	// polls the IMAP IDLE extension reports new mail immediately.
+	Interval time.Duration
+	// SMTPPort is the SMTP port of the same server the IMAP account is
+	// on: 587 speaks STARTTLS, 465 implicit TLS.
+	SMTPPort int
+	// StatePath is the file keeping the per-folder progress across
+	// restarts, so no mail is forwarded twice.
+	StatePath string
+	Debug     bool
+}
+
+// ParseDaemon interprets the daemon flags. Unlike the one-off pipeline it
+// never prompts: a service must start without a terminal. Missing values
+// are reported as an error instead.
+func ParseDaemon(args []string, out io.Writer) (DaemonOptions, error) {
+	fs := flag.NewFlagSet("frisenbrief-bot daemon", flag.ContinueOnError)
+	fs.SetOutput(out)
+
+	var opts DaemonOptions
+	var folders string
+	fs.StringVar(&opts.Host, "host", "", "E-Mail Server (IMAP und SMTP) der benutzt wird (alternativ Umgebungsvariable "+envHost+")")
+	fs.StringVar(&opts.Email, "email", "", "E-Mail Nutzer (Adresse) (alternativ Umgebungsvariable "+envEmail+")")
+	fs.StringVar(&opts.Password, "passwort", "", "Passwort des Kontos (alternativ Umgebungsvariable "+envPassword+")")
+	fs.StringVar(&opts.SentTo, "sent-to", defaultSentTo, "Adresse, an die die Frisenbriefe geschickt wurden")
+	fs.StringVar(&opts.Recipient, "empfaenger", "", "Adresse, an die die konvertierten E-Mails geschickt werden (leer = wie --sent-to)")
+	fs.StringVar(&folders, "folders", "INBOX", "IMAP-Ordner, die beobachtet werden (durch Komma getrennt)")
+	fs.DurationVar(&opts.Interval, "intervall", defaultInterval, "spätestens nach dieser Zeit wird neu nach E-Mails gesucht (z. B. 5m)")
+	fs.IntVar(&opts.SMTPPort, "smtp-port", defaultSMTPPort, "SMTP-Port des Servers (587 mit STARTTLS, 465 mit implizitem TLS)")
+	fs.StringVar(&opts.StatePath, "state", defaultStatePath, "Datei, in der der verarbeitete Stand jedes Ordners gespeichert wird")
+	fs.BoolVar(&opts.Debug, "debug", false, "gibt Debug-Meldungen und den IMAP-Verkehr aus (Passwort wird geschwärzt)")
+	version := fs.Bool("version", false, "gibt die Version aus und beendet sich")
+
+	if err := fs.Parse(args); err != nil {
+		return DaemonOptions{}, err
+	}
+	if *version {
+		_, _ = fmt.Fprintf(out, "frisenbrief-bot %s\n", Version)
+		return DaemonOptions{}, ErrVersion
+	}
+
+	if opts.Host == "" {
+		opts.Host = os.Getenv(envHost)
+	}
+	if opts.Email == "" {
+		opts.Email = os.Getenv(envEmail)
+	}
+	if opts.Password == "" {
+		opts.Password = os.Getenv(envPassword)
+	}
+
+	var missing []string
+	if opts.Host == "" {
+		missing = append(missing, "--host")
+	}
+	if opts.Email == "" {
+		missing = append(missing, "--email")
+	}
+	if opts.Password == "" {
+		missing = append(missing, "--passwort")
+	}
+	if len(missing) > 0 {
+		return DaemonOptions{}, fmt.Errorf(
+			"Der Daemon läuft ohne Eingaben: bitte %s angeben (alternativ die Umgebungsvariablen %s, %s und %s)",
+			strings.Join(missing, ", "), envHost, envEmail, envPassword)
+	}
+	if opts.SMTPPort <= 0 || opts.SMTPPort > 65535 {
+		return DaemonOptions{}, fmt.Errorf("Der SMTP-Port muss zwischen 1 und 65535 liegen, ist aber %d", opts.SMTPPort)
+	}
+	if opts.Interval <= 0 {
+		return DaemonOptions{}, fmt.Errorf("Der Abruf-Intervall muss größer als 0 sein, ist aber %s", opts.Interval)
+	}
+	opts.Folders = parseFolders(folders)
+	if len(opts.Folders) == 0 {
+		return DaemonOptions{}, errors.New("Es wurde kein IMAP-Ordner angegeben")
+	}
+	if opts.Recipient == "" {
+		opts.Recipient = opts.SentTo
+	}
+	return opts, nil
+}
+
+// parseFolders splits a comma-separated folder list and drops the empty
+// entries. Folder names are case-sensitive in IMAP and kept as written.
+func parseFolders(s string) []string {
+	var folders []string
+	for _, folder := range strings.Split(s, ",") {
+		if folder = strings.TrimSpace(folder); folder != "" {
+			folders = append(folders, folder)
+		}
+	}
+	return folders
 }
 
 // parseDatum parses the German-style date DD-MM-YYYY.

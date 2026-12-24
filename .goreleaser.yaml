@@ -37,6 +37,9 @@ archives:
     files:
       - README.md
       - LICENSE
+      # Linux operators install this as a systemd unit; it is harmless in
+      # the Windows/macOS archives.
+      - frisenbrief-bot.service
 
 checksum:
   name_template: checksums.txt
@@ -76,3 +79,4 @@ release:
     - **Windows:** Der SmartScreen kann warnen, weil das Programm nicht signiert ist — „Weitere Informationen“ → „Trotzdem ausführen“.
     - **macOS:** macOS blockiert Programme unbekannter Herkunft. Rechtsklick auf `frisenbrief-bot` → „Öffnen“ → nochmals „Öffnen“.
     - Die SHA256-Prüfsummen aller Dateien stehen in `checksums.txt`.
+    - **Dauerbetrieb unter Linux:** Mit `frisenbrief-bot daemon` läuft der Bot als Dienst, der neue E-Mails automatisch weiterleitet. Die beiliegende Datei `frisenbrief-bot.service` installiert ihn als systemd-Dienst — die README beschreibt die Einrichtung.
