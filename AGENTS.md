@@ -13,6 +13,7 @@ Two modes behind subcommands (`cli.Split` dispatches in `cmd/frisenbrief-bot/mai
 
 - Run: `go run ./cmd/frisenbrief-bot` (one-off) or `go run ./cmd/frisenbrief-bot daemon --host … --email …` (service). The daemon takes host, email and password from `IMAP_HOST`, `IMAP_EMAIL` and `IMAP_PASSWORD` when the flags are unset (flags win) — that is how the shipped `frisenbrief-bot.service` is configured. Missing `run` flag values (`--host`, `--email`, `--passwort`, `--datum`) are prompted interactively; the password is read without echo, so the program needs a real terminal or piped stdin. The daemon never prompts.
 - Verify like CI does (`.github/workflows/go.yml`): `go test -race -v ./...`, `go build -v ./...`, then `golangci-lint run --timeout=5m`. Run all three before pushing.
+- Nix: `nix flake check` builds the package, the converter probe and the NixOS module eval check; `nix build .#frisenbrief-bot` builds the binary; `nix fmt` (nixpkgs-fmt, matching super-linter v5) formats the .nix files. Run `nix flake check` whenever `nix/` or `nixos/` changes.
 - Tests are offline unit tests; no IMAP server or credentials needed.
 
 ## Gotchas
@@ -31,6 +32,15 @@ Two modes behind subcommands (`cli.Split` dispatches in `cmd/frisenbrief-bot/mai
 - SMTP (`internal/forward`): same host/credentials as IMAP, port 587 STARTTLS (default) or 465 implicit TLS; `New` strips an IMAP port suffix from `--host`. `Render` builds the RFC 5322 message with go-message/mail. The tests run a real local go-smtp server (with `AuthSession` PLAIN) for both TLS paths — keep that offline.
 - Daemon robustness: the poll interval bounds most failure modes, but an `client.Idle()` call against a silently dead connection (no TCP RST) can block indefinitely — the connection was healthy moments before, so the window is small. If this ever bites, a bounded IDLE-acknowledgement wait is the fix.
 - On NixOS dev machines, plain `go test` may fail with `fork/exec …/x.test: no such file or directory` for packages that pull in `net` (cgo dynamic linking against a stale interpreter path). Run `CGO_ENABLED=0 go test ./...` locally, or `go test -race` (works with CGO); CI on Ubuntu is unaffected and runs the race detector.
+
+## Nix notes
+
+- `nix/package.nix` builds with `buildGoModule`; its `vendorHash` must be updated whenever `go.mod`/`go.sum` change — `nix build .#frisenbrief-bot` fails and prints the expected hash.
+- The package version comes from the flake (`self.shortRev` / `dirtyShortRev` / `dev`) and is injected into `internal/cli.Version` via ldflags; don't hardcode versions there.
+- `nixosModules.default` is a wrapper module defined in `flake.nix`: it imports `nixos/frisenbrief-bot.nix` and defaults `services.frisenbrief-bot.package` (`mkDefault`) to the flake's own package, so the Go toolchain matches the flake's pinned nixpkgs. The inner module has no package default on purpose; vendoring only the module file requires setting `package` explicitly.
+- The module's `path` carries the four converters (`pandoc`, `antiword`, `poppler-utils`, `texlivePackages.latexindent`); the `converters` flake check runs all of them from exactly that PATH, so a broken `latexindent` wrapper fails the check instead of production.
+- Current nixpkgs unstable renamed `poppler_utils` to `"poppler-utils"` (quoted attribute access needed inside `with`-scopes — a bare quoted string is not a package reference).
+- super-linter v5 lints changed `.nix` files with nixpkgs-fmt; the flake `formatter` is nixpkgs-fmt for the same reason. `nixpkgs-fmt` writes in place without flags (`-w` is not a valid flag).
 
 ## CI notes
 

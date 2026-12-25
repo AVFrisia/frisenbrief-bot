@@ -103,6 +103,29 @@ EOF
 
 Die Einheit startet den Daemon mit `--state /var/lib/frisenbrief-bot/state.json`; Server, Account und Passwort kommen aus der Umgebungsdatei. Wer weitere Optionen braucht (etwa `--folders` oder `--empfaenger`), hängt sie per Drop-In an (`systemctl edit frisenbrief-bot`). In der Einheit ist eine Standard-Härtung aktiv (Schreibzugriff nur auf das Zustandsverzeichnis, kein Privilegien-Wechsel, privates `/tmp`).
 
+## Auf NixOS
+
+Das Repository ist ein Flake mit fertigem NixOS-Modul. Einbindung in die eigene Konfiguration:
+
+```nix
+# flake.nix
+inputs.frisenbrief-bot.url = "github:AVFrisia/frisenbrief-bot";
+
+# nixosConfigurations.<name>
+modules = [ inputs.frisenbrief-bot.nixosModules.default ];
+
+services.frisenbrief-bot = {
+  enable = true;
+  environmentFile = "/run/secrets/frisenbrief-bot.env"; # IMAP_HOST= / IMAP_EMAIL= / IMAP_PASSWORD=
+  host = "mail.avfrisia.de";
+  email = "bot@avfrisia.de";
+};
+```
+
+Das Modul startet den Daemon als systemd-Dienst mit dynamischem Benutzer und Zustandsverzeichnis unter `/var/lib/frisenbrief-bot`, legt die Konverter (`pandoc`, `antiword`, `pdftotext`, `latexindent`) auf den Dienst-PATH und übernimmt dieselbe Härtung wie die mitgelieferte Unit. `environmentFile` ist Pflicht und darf genau das Format aus dem Abschnitt Daemon verwenden — Flags aus den Optionen (`host`, `email`, …) gewinnen wie auf der Kommandozeile. Die weiteren Optionen (`sentTo`, `recipient`, `folders`, `interval`, `smtpPort`, `statePath`, `debug`, `extraOptions`) folgen den Flags des Daemons.
+
+Das Paket lässt sich auch ohne Modul bauen: `nix build github:AVFrisia/frisenbrief-bot#frisenbrief-bot` (bzw. `nix build .#frisenbrief-bot` im geklonten Repository). `nix flake check` im Repository prüft Paket, Modul-Erzeugung und die Konverter-Kette.
+
 ## Konsolenausgabe
 
 Während des Laufs zeigt eine einzige Statuszeile mit Spinner an, was der Bot gerade macht – vom Verbinden über das Durchsuchen der Ordner und das Herunterladen der Mails bis zur Konvertierung und Formatierung einzelner Dateien. Warnungen und Fehler erscheinen jederzeit sauber über der Statuszeile.
