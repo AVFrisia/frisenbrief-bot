@@ -1,5 +1,12 @@
 {
+  "filters": {
+    "comments": true
+  },
   "rules": {
-    "terminology": false
+    "terminology": {
+      "exclude": [
+        "e[- ]mail(s)?"
+      ]
+    }
   }
 }
