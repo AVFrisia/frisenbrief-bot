@@ -30,7 +30,7 @@ let
   execFlags = utils.escapeSystemdExecArgs (
     lib.optionals (cfg.host != null) [ "--host=${cfg.host}" ]
     ++ lib.optionals (cfg.email != null) [ "--email=${cfg.email}" ]
-    ++ [ "--sent-to=${cfg.sentTo}" ]
+    ++ lib.optionals (cfg.sentTo != null) [ "--sent-to=${cfg.sentTo}" ]
     ++ lib.optionals (cfg.recipient != null) [ "--recipient=${cfg.recipient}" ]
     ++ [ "--folders=${lib.concatStringsSep "," cfg.folders}" ]
     ++ [ "--interval=${cfg.interval}" ]
@@ -42,7 +42,7 @@ let
 in
 {
   options.services.frisenbrief-bot = {
-    enable = lib.mkEnableOption "the frisenbrief-bot daemon: it watches IMAP folders, converts the attachments of new mail to LaTeX and forwards the results to a shared inbox";
+    enable = lib.mkEnableOption "the frisenbrief-bot daemon: it watches IMAP folders, converts the attachments of new mail to LaTeX and replies to each mail with the results";
 
     package = lib.mkOption {
       type = lib.types.package;
@@ -80,16 +80,16 @@ in
     };
 
     sentTo = lib.mkOption {
-      type = lib.types.str;
-      default = "frisenbrief@avfrisia.de";
-      description = "Address an incoming mail must name to be processed.";
+      type = lib.types.nullOr lib.types.str;
+      default = null;
+      description = "Address an incoming mail must name to be processed. Unset: every mail is processed.";
     };
 
     recipient = lib.mkOption {
       type = lib.types.nullOr lib.types.str;
       default = null;
       example = "redaktion@avfrisia.de";
-      description = "Address the converted mail is forwarded to. Unset: same as sentTo.";
+      description = "Address every converted mail is forwarded to. Unset: each mail is answered on its own recipient address.";
     };
 
     folders = lib.mkOption {

@@ -1,5 +1,5 @@
 // Package fetch connects to an IMAP server and streams the messages that
-// match the Frisenbrief search criteria.
+// match the configured search criteria.
 //
 // The filter is applied client-side after fetching message headers, not
 // through IMAP SEARCH: server-side search behavior varies too much between
@@ -69,7 +69,15 @@ type Message struct {
 	// SenderAddress is the bare address of the first From entry, without
 	// the display name.
 	SenderAddress string
-	Recipient     string
+	// Recipients holds every address the mail names as its destination,
+	// in the order the forward should prefer them: the To, Cc and
+	// Resent-To entries first, then the envelope traces Delivered-To and
+	// X-Original-To. Duplicates are dropped case-insensitively.
+	Recipients []string
+	// AutoSubmitted is the raw Auto-Submitted header, empty when the
+	// header is missing. Automatic mails (out-of-office replies, the
+	// bot's own forwards) carry it and must not be answered again.
+	AutoSubmitted string
 	// MessageID, ReplyTo, References and Date carry the header fields the
 	// forward needs to thread its mail into the original conversation.
 	MessageID   string
@@ -84,8 +92,10 @@ type Options struct {
 	Host     string
 	Email    string
 	Password string
-	SentTo   string
-	Since    time.Time
+	// SentTo is the address an incoming mail must name to be processed.
+	// Empty disables the recipient check: every mail passes.
+	SentTo string
+	Since  time.Time
 	// Folder restricts the search to a single mailbox. Empty means all
 	// selectable mailboxes of the account.
 	Folder string
@@ -251,10 +261,11 @@ type envelope struct {
 }
 
 // matches reports whether the message passes the filter, and why not.
-// Both sides must already be lowercase: parseEnvelope lowercases the
+// An empty sentTo disables the recipient check: every mail passes. Both
+// sides must already be lowercase: parseEnvelope lowercases the
 // recipient headers and the caller lowercases sentTo once up front.
 func (e envelope) matches(sentTo string, since time.Time) (bool, string) {
-	if !strings.Contains(e.to, sentTo) {
+	if sentTo != "" && !strings.Contains(e.to, sentTo) {
 		return false, "recipient does not match the filter"
 	}
 	switch {
@@ -460,9 +471,8 @@ func parseMessage(raw []byte) (*Message, error) {
 		}
 		msg.SenderAddress = from[0].Address
 	}
-	if to, err := reader.Header.AddressList("To"); err == nil && len(to) > 0 {
-		msg.Recipient = to[0].Address
-	}
+	msg.AutoSubmitted = strings.TrimSpace(reader.Header.Get("Auto-Submitted"))
+	msg.Recipients = collectRecipients(reader.Header)
 	if subject, err := reader.Header.Text("Subject"); err == nil && strings.TrimSpace(subject) != "" {
 		msg.Subject = subject
 	}
@@ -501,6 +511,47 @@ func parseMessage(raw []byte) (*Message, error) {
 		msg.Attachments = append(msg.Attachments, Attachment{Filename: filename, Content: content})
 	}
 	return msg, nil
+}
+
+// recipientHeaderOrder lists the headers the forward target is derived
+// from, most specific first: the addresses the sender explicitly chose
+// (To, Cc, Resent-To) come before the envelope traces (Delivered-To,
+// X-Original-To) the server adds on delivery.
+var recipientHeaderOrder = []string{"To", "Cc", "Resent-To", "Delivered-To", "X-Original-To"}
+
+// collectRecipients gathers every destination address of the message in
+// recipientHeaderOrder, each header's entries in their written order,
+// duplicates dropped case-insensitively. Unparsable entries are skipped.
+func collectRecipients(header mail.Header) []string {
+	var recipients []string
+	seen := make(map[string]bool)
+	consider := func(address *mail.Address) {
+		if address.Address == "" || seen[strings.ToLower(address.Address)] {
+			return
+		}
+		seen[strings.ToLower(address.Address)] = true
+		recipients = append(recipients, address.Address)
+	}
+	for _, field := range recipientHeaderOrder {
+		if field == "To" || field == "Cc" || field == "Resent-To" {
+			if addresses, err := header.AddressList(field); err == nil {
+				for _, address := range addresses {
+					consider(address)
+				}
+			}
+			continue
+		}
+		// Delivered-To and X-Original-To are plain header fields rather
+		// than address lists; parse their raw value.
+		if raw := strings.TrimSpace(header.Get(field)); raw != "" {
+			if addresses, err := mail.ParseAddressList(raw); err == nil {
+				for _, address := range addresses {
+					consider(address)
+				}
+			}
+		}
+	}
+	return recipients
 }
 
 // loginMask matches the LOGIN command including its arguments.

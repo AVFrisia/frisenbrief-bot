@@ -24,9 +24,6 @@ var Version = "dev"
 // already been printed at that point; callers should treat it as success.
 var ErrVersion = errors.New("version requested")
 
-// defaultSentTo is the address the Frisenbrief submissions go to.
-const defaultSentTo = "frisenbrief@avfrisia.de"
-
 // envPassword lets scripts and containers provide the password without
 // putting it on the command line, where ps and the shell history would
 // expose it. It is only consulted when --password is unset.
@@ -86,7 +83,7 @@ func Parse(args []string, in io.Reader, out io.Writer) (Options, error) {
 	fs.StringVar(&opts.Host, "host", "", "IMAP server to scan")
 	fs.StringVar(&opts.Email, "email", "", "mail account (address)")
 	fs.StringVar(&opts.Password, "password", "", "account password (alternatively the environment variable "+envPassword+")")
-	fs.StringVar(&opts.SentTo, "sent-to", defaultSentTo, "address the Frisenbriefe were sent to")
+	fs.StringVar(&opts.SentTo, "sent-to", "", "address the mails must name to be processed (empty = every mail with attachments)")
 	fs.StringVar(&opts.Output, "output", "output", "output folder for the LaTeX files")
 	fs.StringVar(&opts.Folder, "folder", "", "IMAP folder to search (empty = all folders)")
 	fs.StringVar(&date, "date", "", "date from which mails are processed (normally the start of the semester)")
@@ -149,8 +146,10 @@ type DaemonOptions struct {
 	Email    string
 	Password string
 	// SentTo is the address an incoming mail must name to be processed.
+	// Empty disables the check: every mail is processed.
 	SentTo string
-	// Recipient is the address the converted mail is forwarded to.
+	// Recipient is the address every converted mail is forwarded to.
+	// Empty derives the target from each mail's own recipient headers.
 	Recipient string
 	// Folders are the IMAP folders watched for new mail.
 	Folders []string
@@ -178,8 +177,8 @@ func ParseDaemon(args []string, out io.Writer) (DaemonOptions, error) {
 	fs.StringVar(&opts.Host, "host", "", "mail server (IMAP and SMTP) to use (alternatively the environment variable "+envHost+")")
 	fs.StringVar(&opts.Email, "email", "", "mail account (address) (alternatively the environment variable "+envEmail+")")
 	fs.StringVar(&opts.Password, "password", "", "account password (alternatively the environment variable "+envPassword+")")
-	fs.StringVar(&opts.SentTo, "sent-to", defaultSentTo, "address the Frisenbriefe were sent to")
-	fs.StringVar(&opts.Recipient, "recipient", "", "address the converted mails are sent to (empty = same as --sent-to)")
+	fs.StringVar(&opts.SentTo, "sent-to", "", "address an incoming mail must name to be processed (empty = every mail is processed)")
+	fs.StringVar(&opts.Recipient, "recipient", "", "address the converted mails are sent to (empty = the mail's own recipient address)")
 	fs.StringVar(&folders, "folders", "INBOX", "IMAP folders to watch (comma-separated)")
 	fs.DurationVar(&opts.Interval, "interval", defaultInterval, "new mail is checked at the latest after this time (e.g. 5m)")
 	fs.IntVar(&opts.SMTPPort, "smtp-port", defaultSMTPPort, "SMTP port of the server (587 with STARTTLS, 465 with implicit TLS)")
@@ -229,9 +228,6 @@ func ParseDaemon(args []string, out io.Writer) (DaemonOptions, error) {
 	opts.Folders = parseFolders(folders)
 	if len(opts.Folders) == 0 {
 		return DaemonOptions{}, errors.New("no IMAP folder was given")
-	}
-	if opts.Recipient == "" {
-		opts.Recipient = opts.SentTo
 	}
 	return opts, nil
 }

@@ -58,6 +58,32 @@ func TestEnvelopeMatches(t *testing.T) {
 	}
 }
 
+func TestEnvelopeMatchesWithoutFilter(t *testing.T) {
+	since := time.Date(2021, 10, 1, 0, 0, 0, 0, time.UTC)
+
+	// An empty sentTo disables the recipient check; the date check
+	// still applies.
+	for _, tt := range []struct {
+		name string
+		env  envelope
+		want bool
+	}{
+		{name: "any recipient passes", env: envelope{to: "someone@example.org", date: since.AddDate(0, 1, 0)}, want: true},
+		{name: "missing date", env: envelope{to: "someone@example.org"}, want: false},
+		{name: "date before deadline", env: envelope{to: "someone@example.org", date: since.Add(-time.Hour)}, want: false},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			ok, reason := tt.env.matches("", since)
+			if ok != tt.want {
+				t.Errorf("matches = %v (%s), want %v", ok, reason, tt.want)
+			}
+			if !tt.want && reason == "" {
+				t.Error("rejection without reason")
+			}
+		})
+	}
+}
+
 func TestParseEnvelope(t *testing.T) {
 	// Recipient headers arrive in any case; the filter relies on
 	// parseEnvelope lowercasing them.

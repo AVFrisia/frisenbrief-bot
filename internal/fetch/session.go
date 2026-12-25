@@ -135,11 +135,12 @@ func (s *Session) NewMessages(ctx context.Context, folder string, afterUID uint3
 // first drops everything at or below afterUID: an "n:*" fetch always
 // includes the newest message of the mailbox per RFC 3501, even when n
 // is past every UID, so without this check the newest mail would be
-// re-delivered — and re-forwarded — on every poll. Of the rest it keeps
-// the UIDs of the mails naming sentTo, in ascending order, and reports
-// the highest UID examined. Like in Stream, the envelope recipients are
-// already lowercase (parseEnvelope lowercases them); sentTo is lowered
-// here.
+// re-delivered — and re-forwarded — on every poll. An empty sentTo
+// disables the recipient check: every new mail is kept. Of the rest it
+// keeps the UIDs of the mails naming sentTo, in ascending order, and
+// reports the highest UID examined. Like in Stream, the envelope
+// recipients are already lowercase (parseEnvelope lowercases them);
+// sentTo is lowered here.
 func newSince(envelopes []envelope, afterUID uint32, sentTo string) (uids []imap.UID, highest imap.UID) {
 	sentTo = strings.ToLower(sentTo)
 	for _, env := range envelopes {
@@ -149,7 +150,7 @@ func newSince(envelopes []envelope, afterUID uint32, sentTo string) (uids []imap
 		if env.uid > highest {
 			highest = env.uid
 		}
-		if strings.Contains(env.to, sentTo) {
+		if sentTo == "" || strings.Contains(env.to, sentTo) {
 			uids = append(uids, env.uid)
 		} else {
 			slog.Debug("mail discarded", "reason", "recipient does not match the filter",

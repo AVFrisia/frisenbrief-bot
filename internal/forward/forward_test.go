@@ -70,6 +70,9 @@ func TestRenderRoundTrip(t *testing.T) {
 	if refs := header.Get("References"); refs != "<older@example.org> <original@example.org>" {
 		t.Errorf("References = %q, want the continued chain", refs)
 	}
+	if submitted := header.Get("Auto-Submitted"); submitted != "auto-generated" {
+		t.Errorf("Auto-Submitted = %q, want auto-generated so answer-bots stay silent", submitted)
+	}
 	if id, err := header.MessageID(); err != nil || id == "" {
 		t.Errorf("Message-ID = %q (err %v), want a generated one", id, err)
 	}

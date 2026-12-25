@@ -168,6 +168,10 @@ func Render(m *Mail) (*bytes.Buffer, error) {
 	header.SetAddressList("From", []*mail.Address{{Address: m.From}})
 	header.SetAddressList("To", []*mail.Address{{Address: m.To}})
 	header.SetSubject(m.Subject)
+	// The mail is generated automatically; the header marks it for other
+	// automatic responders (RFC 3834) and keeps answer-bots from
+	// answering the answer.
+	header.SetText("Auto-Submitted", "auto-generated")
 	if m.ReplyTo != "" {
 		header.SetAddressList("Reply-To", []*mail.Address{{Address: m.ReplyTo}})
 	}
