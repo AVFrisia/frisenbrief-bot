@@ -304,6 +304,15 @@ func TestForwardReplyToPrefersReplyToHeader(t *testing.T) {
 	}
 }
 
+// seedWatermark writes a watermark into the store, the way a previous
+// daemon run would have left it.
+func seedWatermark(t *testing.T, store *state.Store, uidValidity, uid uint32) {
+	t.Helper()
+	if err := store.Advance("INBOX", uidValidity, uid); err != nil {
+		t.Fatalf("Advance: %v", err)
+	}
+}
+
 // TestStartUIDSnapshotsNow checks the first-run rule: an unknown folder
 // starts at UIDNext-1 and stores the snapshot immediately.
 func TestStartUIDSnapshotsNow(t *testing.T) {
@@ -325,9 +334,7 @@ func TestStartUIDSnapshotsNow(t *testing.T) {
 // watermark survives and the snapshot is not rewritten.
 func TestStartUIDKeepsStoredWatermark(t *testing.T) {
 	d, store := newTestDaemon(t, Options{}, newFakeSender())
-	if err := store.Advance("INBOX", 11, 55); err != nil {
-		t.Fatalf("Advance: %v", err)
-	}
+	seedWatermark(t, store, 11, 55)
 	d.startUID("INBOX", fakeOpened(&fakeBox{}, 11, 41))
 	if last, _ := store.LastUID("INBOX"); last != 55 {
 		t.Errorf("watermark = %d, want 55 (stored state wins)", last)
@@ -338,9 +345,7 @@ func TestStartUIDKeepsStoredWatermark(t *testing.T) {
 // a changed UIDVALIDITY discards the old watermark and starts from now.
 func TestStartUIDResetsOnUIDValidityChange(t *testing.T) {
 	d, store := newTestDaemon(t, Options{}, newFakeSender())
-	if err := store.Advance("INBOX", 11, 55); err != nil {
-		t.Fatalf("Advance: %v", err)
-	}
+	seedWatermark(t, store, 11, 55)
 	d.startUID("INBOX", fakeOpened(&fakeBox{}, 12, 41))
 	last, _ := store.LastUID("INBOX")
 	if last != 40 {

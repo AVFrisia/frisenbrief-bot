@@ -8,6 +8,25 @@ import (
 	"testing"
 )
 
+// loadStore returns a fresh store backed by a state file in a temporary
+// directory.
+func loadStore(t *testing.T) *Store {
+	t.Helper()
+	store, err := Load(filepath.Join(t.TempDir(), "state.json"))
+	if err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+	return store
+}
+
+// mustAdvance advances store or fails the test.
+func mustAdvance(t *testing.T, store *Store, folder string, uidValidity, uid uint32) {
+	t.Helper()
+	if err := store.Advance(folder, uidValidity, uid); err != nil {
+		t.Fatalf("Advance: %v", err)
+	}
+}
+
 // TestLoadMissingFileIsFresh answers the most common startup case: no
 // state file yet, the daemon starts from "now".
 func TestLoadMissingFileIsFresh(t *testing.T) {
@@ -49,16 +68,9 @@ func TestAdvanceRoundTrip(t *testing.T) {
 // TestAdvanceKeepsMonotonic checks that a lower UID never pulls the
 // watermark backwards: an out-of-order report must not un-see mail.
 func TestAdvanceKeepsMonotonic(t *testing.T) {
-	store, err := Load(filepath.Join(t.TempDir(), "state.json"))
-	if err != nil {
-		t.Fatalf("Load: %v", err)
-	}
-	if err := store.Advance("INBOX", 1, 9); err != nil {
-		t.Fatalf("Advance: %v", err)
-	}
-	if err := store.Advance("INBOX", 1, 5); err != nil {
-		t.Fatalf("Advance: %v", err)
-	}
+	store := loadStore(t)
+	mustAdvance(t, store, "INBOX", 1, 9)
+	mustAdvance(t, store, "INBOX", 1, 5)
 	if last, _ := store.LastUID("INBOX"); last != 9 {
 		t.Errorf("last = %d, want 9 (watermarks never move backwards)", last)
 	}
@@ -68,16 +80,9 @@ func TestAdvanceKeepsMonotonic(t *testing.T) {
 // changed UIDVALIDITY makes the old watermark meaningless, the entry
 // restarts at the given UID instead of sticking to the old maximum.
 func TestAdvanceResetsOnUIDValidityChange(t *testing.T) {
-	store, err := Load(filepath.Join(t.TempDir(), "state.json"))
-	if err != nil {
-		t.Fatalf("Load: %v", err)
-	}
-	if err := store.Advance("INBOX", 1, 9); err != nil {
-		t.Fatalf("Advance: %v", err)
-	}
-	if err := store.Advance("INBOX", 2, 3); err != nil {
-		t.Fatalf("Advance: %v", err)
-	}
+	store := loadStore(t)
+	mustAdvance(t, store, "INBOX", 1, 9)
+	mustAdvance(t, store, "INBOX", 2, 3)
 	last, _ := store.LastUID("INBOX")
 	if last != 3 {
 		t.Errorf("last = %d, want 3 (new UIDVALIDITY starts a new epoch)", last)

@@ -259,6 +259,22 @@ func trustingClientConfig(cert tls.Certificate) *tls.Config {
 	return &tls.Config{RootCAs: roots, ServerName: "localhost", MinVersion: tls.VersionTLS12}
 }
 
+// sendTestMail sends testMail() through sender and waits until the
+// local server has captured it.
+func sendTestMail(t *testing.T, sender *SMTP, mails chan capturedMail) capturedMail {
+	t.Helper()
+	if err := sender.Send(context.Background(), testMail()); err != nil {
+		t.Fatalf("Send: %v", err)
+	}
+	select {
+	case got := <-mails:
+		return got
+	case <-time.After(5 * time.Second):
+		t.Fatal("server never received the mail")
+	}
+	return capturedMail{} // unreachable: t.Fatal ended the test
+}
+
 // TestSendViaStartTLS sends a mail through a real local SMTP server with
 // STARTTLS, the default port-587 path.
 func TestSendViaStartTLS(t *testing.T) {
@@ -266,27 +282,20 @@ func TestSendViaStartTLS(t *testing.T) {
 	sender := New("localhost", port, "bot@avfrisia.de", "geheim")
 	sender.tlsConfig = trustingClientConfig(cert)
 
-	if err := sender.Send(context.Background(), testMail()); err != nil {
-		t.Fatalf("Send: %v", err)
+	got := sendTestMail(t, sender, mails)
+	if got.from != "bot@avfrisia.de" {
+		t.Errorf("envelope from = %q, want the bot address", got.from)
 	}
-	select {
-	case got := <-mails:
-		if got.from != "bot@avfrisia.de" {
-			t.Errorf("envelope from = %q, want the bot address", got.from)
-		}
-		if len(got.to) != 1 || got.to[0] != "frisenbrief@avfrisia.de" {
-			t.Errorf("envelope to = %v, want the shared inbox", got.to)
-		}
-		if !bytes.Contains(got.data, []byte("Subject: Wattbericht")) {
-			t.Errorf("subject did not reach the server:\n%s", got.data)
-		}
-		// The body travels quoted-printable encoded, so assert on a
-		// pure-ASCII fragment of it.
-		if !bytes.Contains(got.data, []byte("were converted")) {
-			t.Errorf("body did not reach the server:\n%s", got.data)
-		}
-	case <-time.After(5 * time.Second):
-		t.Fatal("server never received the mail")
+	if len(got.to) != 1 || got.to[0] != "frisenbrief@avfrisia.de" {
+		t.Errorf("envelope to = %v, want the shared inbox", got.to)
+	}
+	if !bytes.Contains(got.data, []byte("Subject: Wattbericht")) {
+		t.Errorf("subject did not reach the server:\n%s", got.data)
+	}
+	// The body travels quoted-printable encoded, so assert on a
+	// pure-ASCII fragment of it.
+	if !bytes.Contains(got.data, []byte("were converted")) {
+		t.Errorf("body did not reach the server:\n%s", got.data)
 	}
 }
 
@@ -301,16 +310,9 @@ func TestSendViaImplicitTLS(t *testing.T) {
 	sender.port = port
 	sender.tlsConfig = trustingClientConfig(cert)
 
-	if err := sender.Send(context.Background(), testMail()); err != nil {
-		t.Fatalf("Send: %v", err)
-	}
-	select {
-	case got := <-mails:
-		if got.from != "bot@avfrisia.de" || len(got.to) != 1 || got.to[0] != "frisenbrief@avfrisia.de" {
-			t.Errorf("envelope = %q -> %v, want bot -> shared inbox", got.from, got.to)
-		}
-	case <-time.After(5 * time.Second):
-		t.Fatal("server never received the mail")
+	got := sendTestMail(t, sender, mails)
+	if got.from != "bot@avfrisia.de" || len(got.to) != 1 || got.to[0] != "frisenbrief@avfrisia.de" {
+		t.Errorf("envelope = %q -> %v, want bot -> shared inbox", got.from, got.to)
 	}
 }
 
