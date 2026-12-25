@@ -5,7 +5,8 @@
 
 Konvertiert Mailanhänge nach LaTeX.
 
-Der Bot ist in Go geschrieben und hat zwei Betriebsarten: Als normaler Lauf (`run`, auch ohne Unterbefehl) loggt er sich per IMAP ein, holt alle Mails ab, die seit einem Stichtag an die Frisenbrief-Adresse geschickt wurden, speichert deren Anhänge und konvertiert sie – mehrfach parallel – zu LaTeX. Als Daemon (`daemon`) beobachtet er das Postfach dauerhaft und leitet jede neue Frisenbrief-E-Mail mit den konvertierten Anhängen automatisch an die Gemeinschafts-Adresse zurück.
+Der Bot ist in Go geschrieben und hat zwei Betriebsarten: Als normaler Lauf (`run`, auch ohne Unterbefehl) loggt er sich per IMAP ein, holt alle Mails ab, die seit einem Stichtag an die Frisenbrief-Adresse geschickt wurden, speichert deren Anhänge und konvertiert sie – mehrfach parallel – zu LaTeX.
+Als Daemon (`daemon`) beobachtet er das Postfach dauerhaft und leitet jede neue Frisenbrief-E-Mail mit den konvertierten Anhängen automatisch an die Gemeinschafts-Adresse zurück.
 
 ## Download
 
@@ -17,27 +18,27 @@ Fertige Programme für Windows, macOS und Linux gibt es auf der [Releases-Seite]
 [johannes@kirby frisenbrief-bot]$ go run ./cmd/frisenbrief-bot -h
 Usage of frisenbrief-bot:
   -all
-    	process every mail without applying the filter
+        process every mail without applying the filter
   -date string
-    	date from which mails are processed (normally the start of the semester)
+        date from which mails are processed (normally the start of the semester)
   -debug
-    	print debug messages and the IMAP traffic (password is masked)
+        print debug messages and the IMAP traffic (password is masked)
   -email string
-    	mail account (address)
+        mail account (address)
   -folder string
-    	IMAP folder to search (empty = all folders)
+        IMAP folder to search (empty = all folders)
   -host string
-    	IMAP server to scan
+        IMAP server to scan
   -output string
-    	output folder for the LaTeX files (default "output")
+        output folder for the LaTeX files (default "output")
   -password string
-    	account password (alternatively the environment variable IMAP_PASSWORD)
+        account password (alternatively the environment variable IMAP_PASSWORD)
   -sent-to string
-    	address the Frisenbriefe were sent to (default "frisenbrief@avfrisia.de")
+        address the Frisenbriefe were sent to (default "frisenbrief@avfrisia.de")
   -verbose
-    	print structured messages for every step
+        print structured messages for every step
   -version
-    	print the version and exit
+        print the version and exit
 ```
 
 Wenn keine Argumente gegeben sind, wird interaktiv angefragt. Das Passwort wird dabei nicht mitgeechoed. Für Skripte und Container lässt sich das Passwort alternativ über die Umgebungsvariable `IMAP_PASSWORD` setzen – so landet es weder in der Shell-History noch in der Prozessliste.
@@ -55,33 +56,34 @@ Der Unterbefehl `daemon` macht aus dem Bot einen Dienst: Er beobachtet die konfi
 [johannes@kirby frisenbrief-bot]$ frisenbrief-bot daemon -h
 Usage of frisenbrief-bot daemon:
   -debug
-    	print debug messages and the IMAP traffic (password is masked)
+        print debug messages and the IMAP traffic (password is masked)
   -email string
-    	mail account (address) (alternatively the environment variable IMAP_EMAIL)
+        mail account (address) (alternatively the environment variable IMAP_EMAIL)
   -folders string
-    	IMAP folders to watch (comma-separated) (default "INBOX")
+        IMAP folders to watch (comma-separated) (default "INBOX")
   -host string
-    	mail server (IMAP and SMTP) to use (alternatively the environment variable IMAP_HOST)
+        mail server (IMAP and SMTP) to use (alternatively the environment variable IMAP_HOST)
   -interval duration
-    	new mail is checked at the latest after this time (e.g. 5m) (default 5m0s)
+        new mail is checked at the latest after this time (e.g. 5m) (default 5m0s)
   -password string
-    	account password (alternatively the environment variable IMAP_PASSWORD)
+        account password (alternatively the environment variable IMAP_PASSWORD)
   -recipient string
-    	address the converted mails are sent to (empty = same as --sent-to)
+        address the converted mails are sent to (empty = same as --sent-to)
   -sent-to string
-    	address the Frisenbriefe were sent to (default "frisenbrief@avfrisia.de")
+        address the Frisenbriefe were sent to (default "frisenbrief@avfrisia.de")
   -smtp-port int
-    	SMTP port of the server (587 with STARTTLS, 465 with implicit TLS) (default 587)
+        SMTP port of the server (587 with STARTTLS, 465 with implicit TLS) (default 587)
   -state string
-    	file where the processed state of every folder is kept (default "frisenbrief-bot.state.json")
+        file where the processed state of every folder is kept (default "frisenbrief-bot.state.json")
   -version
-    	print the version and exit
+        print the version and exit
 ```
 
 Wie das funktioniert:
 
 - **Neue Mails** werden über die IMAP-IDLE-Erweiterung gemeldet; spätestens nach `--interval` schaut der Bot von sich aus nochmal nach (Server ohne IDLE fragen nur zyklisch).
-- **Nichts doppelt, nichts verloren:** Der Bot merkt sich pro Ordner die höchste verarbeitete UID in der `--state`-Datei. Eine Mail gilt erst als erledigt, wenn sie erfolgreich weitergeleitet wurde — eine fehlgeschlagene Zustellung wird automatisch wiederholt. Beim ersten Start (oder nachdem der Ordner auf dem Server neu angelegt wurde) beginnt der Daemon bei *jetzt*: Alles, was vorher angekommen ist, wird nicht nachgereicht; dafür gibt es den normalen Lauf (`frisenbrief-bot run …`).
+- **Nichts doppelt, nichts verloren:** Der Bot merkt sich pro Ordner die höchste verarbeitete UID in der `--state`-Datei. Eine Mail gilt erst als erledigt, wenn sie erfolgreich weitergeleitet wurde — eine fehlgeschlagene Zustellung wird automatisch wiederholt.
+  Beim ersten Start (oder nachdem der Ordner auf dem Server neu angelegt wurde) beginnt der Daemon bei *jetzt*: Alles, was vorher angekommen ist, wird nicht nachgereicht; dafür gibt es den normalen Lauf (`frisenbrief-bot run …`).
 - **Das Passwort wird wiederverwendet:** Versand läuft über denselben Server und denselben Account wie der Abruf (SMTP, Port 587 mit STARTTLS bzw. 465 mit implizitem TLS). Die weitergeleitete Mail wird als Antwort auf die Original-Mail aufgebaut (`In-Reply-To`/`References`), Antworten gehen per `Reply-To` an die ursprüngliche Absenderin bzw. den ursprünglichen Absender.
 - **Umgebungsvariablen statt Flags:** `--host`, `--email` und `--password` können auch über `IMAP_HOST`, `IMAP_EMAIL` und `IMAP_PASSWORD` gesetzt werden — Flags gewinnen. Genau so ist die systemd-Einheit unten konfiguriert. Der Daemon protokolliert jeden Schritt auf Info-Ebene; `--debug` schaltet zusätzlich die Debug-Meldungen frei.
 
@@ -104,7 +106,8 @@ EOF
 [johannes@kirby frisenbrief-bot]$ sudo systemctl enable --now frisenbrief-bot.service
 ```
 
-Die Einheit startet den Daemon mit `--state /var/lib/frisenbrief-bot/state.json`; Server, Account und Passwort kommen aus der Umgebungsdatei. Wer weitere Optionen braucht (etwa `--folders` oder `--recipient`), hängt sie per Drop-In an (`systemctl edit frisenbrief-bot`). In der Einheit ist eine Standard-Härtung aktiv (Schreibzugriff nur auf das Zustandsverzeichnis, kein Privilegien-Wechsel, privates `/tmp`).
+Die Einheit startet den Daemon mit `--state /var/lib/frisenbrief-bot/state.json`; Server, Account und Passwort kommen aus der Umgebungsdatei. Wer weitere Optionen braucht (etwa `--folders` oder `--recipient`), hängt sie per Drop-In an (`systemctl edit frisenbrief-bot`).
+In der Einheit ist eine Standard-Härtung aktiv (Schreibzugriff nur auf das Zustandsverzeichnis, kein Privilegien-Wechsel, privates `/tmp`).
 
 ## Auf NixOS
 
@@ -125,7 +128,8 @@ services.frisenbrief-bot = {
 };
 ```
 
-Das Modul startet den Daemon als systemd-Dienst mit dynamischem Benutzer und Zustandsverzeichnis unter `/var/lib/frisenbrief-bot`, legt die Konverter (`pandoc`, `antiword`, `pdftotext`, `latexindent`) auf den Dienst-PATH und übernimmt dieselbe Härtung wie die mitgelieferte Unit. `environmentFile` ist Pflicht und darf genau das Format aus dem Abschnitt Daemon verwenden — Flags aus den Optionen (`host`, `email`, …) gewinnen wie auf der Kommandozeile. Die weiteren Optionen (`sentTo`, `recipient`, `folders`, `interval`, `smtpPort`, `statePath`, `debug`, `extraOptions`) folgen den Flags des Daemons.
+Das Modul startet den Daemon als systemd-Dienst mit dynamischem Benutzer und Zustandsverzeichnis unter `/var/lib/frisenbrief-bot`, legt die Konverter (`pandoc`, `antiword`, `pdftotext`, `latexindent`) auf den Dienst-PATH und übernimmt dieselbe Härtung wie die mitgelieferte Unit.
+`environmentFile` ist Pflicht und darf genau das Format aus dem Abschnitt Daemon verwenden — Flags aus den Optionen (`host`, `email`, …) gewinnen wie auf der Kommandozeile. Die weiteren Optionen (`sentTo`, `recipient`, `folders`, `interval`, `smtpPort`, `statePath`, `debug`, `extraOptions`) folgen den Flags des Daemons.
 
 Das Paket lässt sich auch ohne Modul bauen: `nix build github:AVFrisia/frisenbrief-bot#frisenbrief-bot` (bzw. `nix build .#frisenbrief-bot` im geklonten Repository). `nix flake check` im Repository prüft Paket, Modul-Erzeugung und die Konverter-Kette.
 
@@ -191,9 +195,9 @@ Since date (YYYY-MM-DD): 2021-10-01
 - `-it` erlaubt es, den Bot die Standardein- und Ausgaben zu verwenden. Diese werden benötigt, wenn die Flags `--host`, etc. nicht verwendet werden.
 - `-v $(pwd)/artikel:/usr/src/app/output` bindet einen Ordner `artikel` an den im Image vorhandenen `/usr/src/app/output`-Ordner, welcher Ziel der Ausgabe im Image ist.
 
-_Der Container läuft aus Sicherheitsgründen als unprivilegierter Benutzer `frisia` (UID 1000). Der eingebundene Ausgabeordner muss daher für diese UID schreibbar sein – bei einem auf dem Host mit dem eigenen Benutzer erstellten Ordner ist das meist der Fall._
+*Der Container läuft aus Sicherheitsgründen als unprivilegierter Benutzer `frisia` (UID 1000). Der eingebundene Ausgabeordner muss daher für diese UID schreibbar sein – bei einem auf dem Host mit dem eigenen Benutzer erstellten Ordner ist das meist der Fall.*
 
-_Hinweis:_ Bei manchen Systemen mit SELinux wird die [z-Flag gebraucht](https://docs.docker.com/storage/bind-mounts/#configure-the-selinux-label).
+*Hinweis:* Bei manchen Systemen mit SELinux wird die [z-Flag gebraucht](https://docs.docker.com/storage/bind-mounts/#configure-the-selinux-label).
 
 ## Installation
 

@@ -33,7 +33,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 # created up front and owned by that user, so a bind mount only needs
 # matching permissions on the host side.
 RUN useradd --create-home --uid 1000 frisia \
-    && mkdir /usr/src/app/output \
+    && mkdir -p /usr/src/app/output \
     && chown frisia:frisia /usr/src/app/output
 
 WORKDIR /usr/src/app
