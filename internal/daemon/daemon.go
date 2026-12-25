@@ -1,6 +1,6 @@
 // Package daemon runs the bot as a service: it watches the configured
-// IMAP folders, converts the attachments of every new Frisenbrief to
-// LaTeX and forwards the result to the shared inbox.
+// IMAP folders, converts the attachments of every new mail to LaTeX and
+// replies to the mail's recipient with the result.
 //
 // Every folder gets its own connection and its own goroutine. Progress
 // is kept per folder as a UID watermark in the state store: a mail is
@@ -13,6 +13,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"strings"
 	"time"
 
 	"golang.org/x/sync/errgroup"
@@ -41,8 +42,11 @@ type Options struct {
 	Email    string
 	Password string
 	// SentTo is the address an incoming mail must name to be processed.
+	// Empty disables the check: every mail is processed.
 	SentTo string
-	// Recipient is the address the converted mail is forwarded to.
+	// Recipient is the address every converted mail is forwarded to.
+	// Empty derives the target from each mail's own recipient headers,
+	// so the reply reaches the address the sender used.
 	Recipient string
 	// Folders are the IMAP folders watched for new mail.
 	Folders []string
@@ -74,8 +78,8 @@ type Opened struct {
 	UIDNext uint32
 }
 
-// Daemon watches folders and forwards every new Frisenbrief converted to
-// LaTeX.
+// Daemon watches folders and answers every new mail with its
+// attachments converted to LaTeX.
 type Daemon struct {
 	opts   Options
 	store  *state.Store
@@ -219,13 +223,17 @@ func (d *Daemon) cycle(ctx context.Context, folder string, box Mailbox, uidValid
 	for _, msg := range batch.Messages {
 		if len(msg.Attachments) == 0 {
 			slog.Info("mail without attachments skipped", "folder", folder, "uid", msg.UID, "subject", msg.Subject)
+		} else if reason := d.skipReason(msg); reason != "" {
+			slog.Info("mail skipped", "folder", folder, "uid", msg.UID, "subject", msg.Subject, "reason", reason)
+		} else if to := d.target(msg); to == "" {
+			slog.Warn("mail skipped: no recipient to answer to", "folder", folder, "uid", msg.UID, "subject", msg.Subject)
 		} else {
-			if err := d.forward(ctx, msg); err != nil {
+			if err := d.forward(ctx, msg, to); err != nil {
 				slog.Error("could not forward the mail, retrying after the next wait",
 					"folder", folder, "uid", msg.UID, "subject", msg.Subject, "error", err)
 				return fmt.Errorf("%w: %w", errForward, err)
 			}
-			slog.Info("mail forwarded", "folder", folder, "uid", msg.UID, "to", d.opts.Recipient)
+			slog.Info("mail forwarded", "folder", folder, "uid", msg.UID, "to", to)
 		}
 		if err := d.advance(folder, uidValidity, uint32(msg.UID)); err != nil {
 			slog.Error(err.Error())
@@ -248,9 +256,9 @@ func (d *Daemon) advance(folder string, uidValidity, uid uint32) error {
 	return d.store.Advance(folder, uidValidity, uid)
 }
 
-// forward converts msg's attachments and sends them to the shared inbox:
-// the original attachments plus every generated .tex file.
-func (d *Daemon) forward(ctx context.Context, msg *fetch.Message) error {
+// forward converts msg's attachments and sends them to the given
+// recipient: the original attachments plus every generated .tex file.
+func (d *Daemon) forward(ctx context.Context, msg *fetch.Message, to string) error {
 	slog.Info("processing mail", "folder", msg.Folder, "uid", msg.UID,
 		"sender", msg.Sender, "subject", msg.Subject)
 	files := process.Convert(msg)
@@ -274,7 +282,7 @@ func (d *Daemon) forward(ctx context.Context, msg *fetch.Message) error {
 
 	return d.sender.Send(ctx, &forward.Mail{
 		From:        d.opts.Email,
-		To:          d.opts.Recipient,
+		To:          to,
 		Subject:     msg.Subject,
 		InReplyTo:   msg.MessageID,
 		References:  references(msg),
@@ -282,6 +290,43 @@ func (d *Daemon) forward(ctx context.Context, msg *fetch.Message) error {
 		Body:        body(msg),
 		Attachments: attachments,
 	})
+}
+
+// skipReason reports why the daemon must not answer a mail, or "" when
+// it may. Answering the bot's own forwards would keep them bouncing
+// between the mailbox and itself forever, and automatic mails such as
+// out-of-office replies must not be answered either — the
+// Auto-Submitted header marks them (RFC 3834).
+func (d *Daemon) skipReason(msg *fetch.Message) string {
+	if msg.SenderAddress != "" && strings.EqualFold(msg.SenderAddress, d.opts.Email) {
+		return "the mail comes from the bot itself"
+	}
+	if msg.AutoSubmitted != "" && !strings.EqualFold(msg.AutoSubmitted, "no") {
+		return "the mail was generated automatically (Auto-Submitted)"
+	}
+	return ""
+}
+
+// target decides which address a mail is answered on: an explicit
+// --recipient wins. Otherwise the mail's own recipient headers are used,
+// so the reply reaches the address the sender actually used — when
+// --sent-to narrows what the bot processes, only that address counts.
+func (d *Daemon) target(msg *fetch.Message) string {
+	if d.opts.Recipient != "" {
+		return d.opts.Recipient
+	}
+	for _, recipient := range msg.Recipients {
+		if d.opts.SentTo == "" || strings.EqualFold(recipient, d.opts.SentTo) {
+			return recipient
+		}
+	}
+	if d.opts.SentTo != "" {
+		// The filter accepted the mail because it names sentTo in one
+		// of its recipient headers; answer that address even when the
+		// parsed recipients list did not carry it.
+		return d.opts.SentTo
+	}
+	return ""
 }
 
 // references continues the original References chain so mail clients

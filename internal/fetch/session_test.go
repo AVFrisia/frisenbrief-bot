@@ -53,3 +53,19 @@ func TestNewSinceMatchesCaseInsensitive(t *testing.T) {
 		t.Errorf("highest = %d, want 10 (rejected mails count as examined)", highest)
 	}
 }
+
+// TestNewSinceWithoutFilter checks that an empty sentTo keeps every new
+// mail: the daemon without --sent-to processes everything that arrives.
+func TestNewSinceWithoutFilter(t *testing.T) {
+	envs := []envelope{
+		{uid: 9, to: "frisenbrief@avfrisia.de"},
+		{uid: 10, to: "newsletter@example.org"},
+	}
+	uids, highest := newSince(envs, 0, "")
+	if len(uids) != 2 || uids[0] != 9 || uids[1] != 10 {
+		t.Errorf("uids = %v, want [9 10]", uids)
+	}
+	if highest != 10 {
+		t.Errorf("highest = %d, want 10", highest)
+	}
+}

@@ -1,6 +1,9 @@
 package fetch
 
-import "testing"
+import (
+	"slices"
+	"testing"
+)
 
 // sampleMail is a multipart mail with an inline image attachment, the way
 // mail clients commonly embed pictures.
@@ -34,8 +37,8 @@ func TestParseMessage(t *testing.T) {
 	if msg.Sender != "Jürgen Müller" {
 		t.Errorf("Sender = %q", msg.Sender)
 	}
-	if msg.Recipient != "frisenbrief@avfrisia.de" {
-		t.Errorf("Recipient = %q", msg.Recipient)
+	if len(msg.Recipients) != 1 || msg.Recipients[0] != "frisenbrief@avfrisia.de" {
+		t.Errorf("Recipients = %v, want [frisenbrief@avfrisia.de]", msg.Recipients)
 	}
 	if len(msg.Attachments) != 1 {
 		t.Fatalf("got %d attachments, want 1", len(msg.Attachments))
@@ -60,10 +63,36 @@ func TestParseMessageDefaults(t *testing.T) {
 	if msg.Sender != "noreply@example.org" {
 		t.Errorf("Sender = %q, want the address when no display name is set", msg.Sender)
 	}
-	if msg.Recipient != "" {
-		t.Errorf("Recipient = %q, want empty when the mail has no To header", msg.Recipient)
+	if len(msg.Recipients) != 0 {
+		t.Errorf("Recipients = %v, want empty when the mail has no recipient headers", msg.Recipients)
 	}
 	if len(msg.Attachments) != 0 {
 		t.Errorf("got %d attachments, want 0", len(msg.Attachments))
+	}
+}
+
+// TestParseMessageRecipientsOrder checks the priority order of the
+// collected recipients: the addresses the sender explicitly chose come
+// before the envelope traces, duplicates are dropped, and the
+// Auto-Submitted header is carried through.
+func TestParseMessageRecipientsOrder(t *testing.T) {
+	raw := "From: noreply@example.org\r\n" +
+		"To: Gruppe Zwei <zwei@example.org>, eine@example.org\r\n" +
+		"Cc: eine@example.org, cc@example.org\r\n" +
+		"Delivered-To: frisenbrief@avfrisia.de\r\n" +
+		"X-Original-To: original@example.net\r\n" +
+		"Auto-Submitted: auto-replied\r\n" +
+		"\r\nText\r\n"
+	msg, err := parseMessage([]byte(raw))
+	if err != nil {
+		t.Fatalf("parseMessage: %v", err)
+	}
+	want := []string{"zwei@example.org", "eine@example.org", "cc@example.org",
+		"frisenbrief@avfrisia.de", "original@example.net"}
+	if !slices.Equal(msg.Recipients, want) {
+		t.Errorf("Recipients = %v, want %v", msg.Recipients, want)
+	}
+	if msg.AutoSubmitted != "auto-replied" {
+		t.Errorf("AutoSubmitted = %q, want auto-replied", msg.AutoSubmitted)
 	}
 }

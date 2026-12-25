@@ -50,8 +50,8 @@ func TestParsePromptsForMissing(t *testing.T) {
 	if opts.Host != "imap.example.org" || opts.Email != "bot@avfrisia.de" || opts.Password != "geheim" {
 		t.Errorf("prompts not filled: %+v", opts)
 	}
-	if opts.SentTo != defaultSentTo {
-		t.Errorf("SentTo = %q, want default", opts.SentTo)
+	if opts.SentTo != "" {
+		t.Errorf("SentTo = %q, want the empty default (no recipient filter)", opts.SentTo)
 	}
 	if opts.Output != "output" {
 		t.Errorf("Output = %q, want default", opts.Output)
@@ -147,11 +147,11 @@ func TestParseDaemonDefaults(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ParseDaemon: %v", err)
 	}
-	if opts.SentTo != defaultSentTo {
-		t.Errorf("SentTo = %q, want default", opts.SentTo)
+	if opts.SentTo != "" {
+		t.Errorf("SentTo = %q, want the empty default (every mail is processed)", opts.SentTo)
 	}
-	if opts.Recipient != defaultSentTo {
-		t.Errorf("Recipient = %q, want to default to --sent-to", opts.Recipient)
+	if opts.Recipient != "" {
+		t.Errorf("Recipient = %q, want the empty default (target from each mail's recipient headers)", opts.Recipient)
 	}
 	if len(opts.Folders) != 1 || opts.Folders[0] != "INBOX" {
 		t.Errorf("Folders = %v, want [INBOX]", opts.Folders)

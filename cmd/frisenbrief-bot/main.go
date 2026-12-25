@@ -4,7 +4,7 @@
 // address since a given date from an IMAP server, saves their attachments
 // and converts them to LaTeX files sorted by sender and subject. Run as
 // "frisenbrief-bot daemon", it instead watches the inbox, converts every
-// new Frisenbrief and forwards the result to the shared inbox.
+// new mail and replies to its recipient with the converted attachments.
 package main
 
 import (

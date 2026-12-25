@@ -5,8 +5,8 @@
 
 Konvertiert Mailanhänge nach LaTeX.
 
-Der Bot ist in Go geschrieben und hat zwei Betriebsarten: Als normaler Lauf (`run`, auch ohne Unterbefehl) loggt er sich per IMAP ein, holt alle Mails ab, die seit einem Stichtag an die Frisenbrief-Adresse geschickt wurden, speichert deren Anhänge und konvertiert sie – mehrfach parallel – zu LaTeX.
-Als Daemon (`daemon`) beobachtet er das Postfach dauerhaft und leitet jede neue Frisenbrief-E-Mail mit den konvertierten Anhängen automatisch an die Gemeinschafts-Adresse zurück.
+Der Bot ist in Go geschrieben und hat zwei Betriebsarten: Als normaler Lauf (`run`, auch ohne Unterbefehl) loggt er sich per IMAP ein, holt alle Mails ab, die seit einem Stichtag an eine konfigurierte Adresse geschickt wurden, speichert deren Anhänge und konvertiert sie – mehrfach parallel – zu LaTeX.
+Als Daemon (`daemon`) beobachtet er das Postfach dauerhaft und beantwortet jede neue E-Mail automatisch mit den konvertierten Anhängen – an die Adresse, an die die Mail selbst gerichtet war.
 
 ## Download
 
@@ -34,8 +34,9 @@ Usage of frisenbrief-bot:
   -password string
         account password (alternatively the environment variable IMAP_PASSWORD)
   -sent-to string
-        address the Frisenbriefe were sent to (default "frisenbrief@avfrisia.de")
+        address the mails must name to be processed (empty = every mail with attachments)
   -verbose
+        print structured messages for every step
         print structured messages for every step
   -version
         print the version and exit
@@ -45,12 +46,12 @@ Wenn keine Argumente gegeben sind, wird interaktiv angefragt. Das Passwort wird 
 
 Standardmäßig durchsucht der Bot **alle Ordner** des Postfachs – auch die, in die Frisenbrief-E-Mails per Filterregel einsortiert wurden. Mit `--folder` lässt sich die Suche auf einen Ordner beschränken (z. B. `--folder INBOX`).
 
-Der Filter (`--sent-to`, `--date`) wird vom Bot selbst angewendet, nachdem die Kopfzeilen aller Mails geladen wurden – so funktioniert er unabhängig von der Such-Implementierung des Servers und prüft `To`, `Cc`, `Delivered-To` und verwandte Kopfzeilen.
+Der Filter (`--sent-to`, `--date`) wird vom Bot selbst angewendet, nachdem die Kopfzeilen aller Mails geladen wurden – so funktioniert er unabhängig von der Such-Implementierung des Servers und prüft `To`, `Cc`, `Delivered-To` und verwandte Kopfzeilen. Ein leerer `--sent-to` schaltet die Empfängerprüfung ab; `--date` bleibt wirksam.
 Mit `--all` entfällt der Filter komplett. Mit `--debug` werden zusätzlich alle Filterentscheidungen protokolliert (jede verworfene Mail mit Begründung) sowie der gesamte IMAP-Verkehr.
 
 ## Daemon
 
-Der Unterbefehl `daemon` macht aus dem Bot einen Dienst: Er beobachtet die konfigurierten IMAP-Ordner dauerhaft, konvertiert die Anhänge jeder neuen Frisenbrief-E-Mail und **leitet die E-Mail direkt an die Gemeinschafts-Adresse weiter** – die Originale inklusive, plus die erzeugten LaTeX-Dateien. So landet die aufbereitete Mail automatisch bei allen, die die gemeinsame Adresse abonnieren.
+Der Unterbefehl `daemon` macht aus dem Bot einen Dienst: Er beobachtet die konfigurierten IMAP-Ordner dauerhaft, konvertiert die Anhänge jeder neuen E-Mail und **beantwortet die E-Mail direkt an die Adresse, an die sie gerichtet war** – die Originale inklusive, plus die erzeugten LaTeX-Dateien. Schreibt jemand an eine Gruppen-Adresse, die der Bot im Auge hat, geht die Antwort genau dorthin zurück; so landet die aufbereitete Mail automatisch bei allen, die diese Adresse abonnieren. Mit `--recipient` lässt sich stattdessen jede Antwort an eine feste Adresse schicken.
 
 ```console
 [johannes@kirby frisenbrief-bot]$ frisenbrief-bot daemon -h
@@ -68,9 +69,9 @@ Usage of frisenbrief-bot daemon:
   -password string
         account password (alternatively the environment variable IMAP_PASSWORD)
   -recipient string
-        address the converted mails are sent to (empty = same as --sent-to)
+        address the converted mails are sent to (empty = the mail's own recipient address)
   -sent-to string
-        address the Frisenbriefe were sent to (default "frisenbrief@avfrisia.de")
+        address an incoming mail must name to be processed (empty = every mail is processed)
   -smtp-port int
         SMTP port of the server (587 with STARTTLS, 465 with implicit TLS) (default 587)
   -state string
@@ -85,6 +86,7 @@ Wie das funktioniert:
 - **Nichts doppelt, nichts verloren:** Der Bot merkt sich pro Ordner die höchste verarbeitete UID in der `--state`-Datei. Eine Mail gilt erst als erledigt, wenn sie erfolgreich weitergeleitet wurde — eine fehlgeschlagene Zustellung wird automatisch wiederholt.
   Beim ersten Start (oder nachdem der Ordner auf dem Server neu angelegt wurde) beginnt der Daemon bei *jetzt*: Alles, was vorher angekommen ist, wird nicht nachgereicht; dafür gibt es den normalen Lauf (`frisenbrief-bot run …`).
 - **Das Passwort wird wiederverwendet:** Versand läuft über denselben Server und denselben Account wie der Abruf (SMTP, Port 587 mit STARTTLS bzw. 465 mit implizitem TLS). Die weitergeleitete Mail wird als Antwort auf die Original-Mail aufgebaut (`In-Reply-To`/`References`), Antworten gehen per `Reply-To` an die ursprüngliche Absenderin bzw. den ursprünglichen Absender.
+- **Keine Antwort-Schleifen:** Der Bot beantwortet weder seine eigenen Mails wieder noch automatisch erzeugte (`Auto-Submitted`-Kopfzeile, RFC 3834, etwa Abwesenheitsnotizen) — beides würde sonst endlos wieder beantwortet. Ohne Empfänger in den Kopfzeilen wird eine Mail übersprungen und als erledigt markiert.
 - **Umgebungsvariablen statt Flags:** `--host`, `--email` und `--password` können auch über `IMAP_HOST`, `IMAP_EMAIL` und `IMAP_PASSWORD` gesetzt werden — Flags gewinnen. Genau so ist die systemd-Einheit unten konfiguriert. Der Daemon protokolliert jeden Schritt auf Info-Ebene; `--debug` schaltet zusätzlich die Debug-Meldungen frei.
 
 ### Als systemd-Dienst installieren
