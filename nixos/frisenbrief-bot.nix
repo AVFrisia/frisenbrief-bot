@@ -30,6 +30,7 @@ let
   execFlags = utils.escapeSystemdExecArgs (
     lib.optionals (cfg.host != null) [ "--host=${cfg.host}" ]
     ++ lib.optionals (cfg.email != null) [ "--email=${cfg.email}" ]
+    ++ lib.optionals (cfg.name != null) [ "--name=${cfg.name}" ]
     ++ lib.optionals (cfg.sentTo != null) [ "--sent-to=${cfg.sentTo}" ]
     ++ lib.optionals (cfg.recipient != null) [ "--recipient=${cfg.recipient}" ]
     ++ [ "--folders=${lib.concatStringsSep "," cfg.folders}" ]
@@ -77,6 +78,13 @@ in
       default = null;
       example = "bot@avfrisia.de";
       description = "The bot's mail account. Unset: taken from IMAP_EMAIL in the environment file.";
+    };
+
+    name = lib.mkOption {
+      type = lib.types.nullOr lib.types.str;
+      default = null;
+      example = "Frisenbrief-Bot";
+      description = "Display name for the outgoing mails. Unset: only the address.";
     };
 
     sentTo = lib.mkOption {

@@ -145,6 +145,10 @@ type DaemonOptions struct {
 	Host     string
 	Email    string
 	Password string
+	// Name is the display name rendered next to the sender address in
+	// the outgoing mails, as "Name <address>". Empty sends only the
+	// address.
+	Name string
 	// SentTo is the address an incoming mail must name to be processed.
 	// Empty disables the check: every mail is processed.
 	SentTo string
@@ -177,6 +181,7 @@ func ParseDaemon(args []string, out io.Writer) (DaemonOptions, error) {
 	fs.StringVar(&opts.Host, "host", "", "mail server (IMAP and SMTP) to use (alternatively the environment variable "+envHost+")")
 	fs.StringVar(&opts.Email, "email", "", "mail account (address) (alternatively the environment variable "+envEmail+")")
 	fs.StringVar(&opts.Password, "password", "", "account password (alternatively the environment variable "+envPassword+")")
+	fs.StringVar(&opts.Name, "name", "", "display name for the outgoing mails (empty = only the address)")
 	fs.StringVar(&opts.SentTo, "sent-to", "", "address an incoming mail must name to be processed (empty = every mail is processed)")
 	fs.StringVar(&opts.Recipient, "recipient", "", "address the converted mails are sent to (empty = the mail's own recipient address)")
 	fs.StringVar(&folders, "folders", "INBOX", "IMAP folders to watch (comma-separated)")

@@ -26,6 +26,7 @@ import (
 func testMail() *Mail {
 	return &Mail{
 		From:       "bot@avfrisia.de",
+		FromName:   "Frisenbrief-Bot",
 		To:         "frisenbrief@avfrisia.de",
 		Subject:    "Wattbericht",
 		InReplyTo:  "<original@example.org>",
@@ -52,8 +53,9 @@ func TestRenderRoundTrip(t *testing.T) {
 		t.Fatalf("parsing rendered mail: %v", err)
 	}
 	header := reader.Header
-	if from, err := header.AddressList("From"); err != nil || len(from) != 1 || from[0].Address != "bot@avfrisia.de" {
-		t.Errorf("From = %v (err %v), want bot@avfrisia.de", from, err)
+	if from, err := header.AddressList("From"); err != nil || len(from) != 1 ||
+		from[0].Address != "bot@avfrisia.de" || from[0].Name != "Frisenbrief-Bot" {
+		t.Errorf("From = %v (err %v), want Frisenbrief-Bot <bot@avfrisia.de>", from, err)
 	}
 	if to, err := header.AddressList("To"); err != nil || len(to) != 1 || to[0].Address != "frisenbrief@avfrisia.de" {
 		t.Errorf("To = %v (err %v), want frisenbrief@avfrisia.de", to, err)

@@ -106,6 +106,7 @@
                       environmentFile = "/run/secrets/frisenbrief-bot.env";
                       host = "mail.example.org";
                       email = "bot@avfrisia.de";
+                      name = "Frisenbrief-Bot";
                       recipient = "redaktion@avfrisia.de";
                       folders = [ "INBOX" "Frisenbrief" ];
                       interval = "90s";
@@ -123,6 +124,7 @@
                 set -euo pipefail
                 grep -q 'ExecStart=.*daemon' "$unit"
                 grep -q 'ExecStart=.*--host=mail.example.org' "$unit"
+                grep -q 'ExecStart=.*--name=Frisenbrief-Bot' "$unit"
                 grep -q 'ExecStart=.*--recipient=redaktion@avfrisia.de' "$unit"
                 grep -q 'ExecStart=.*--folders=INBOX,Frisenbrief' "$unit"
                 grep -q 'ExecStart=.*--interval=90s' "$unit"

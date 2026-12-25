@@ -264,7 +264,7 @@ func TestForwardCarriesOriginalAndConverted(t *testing.T) {
 		fetch.Attachment{Filename: "", Content: []byte("namenlos")},
 	)
 	sender := newFakeSender()
-	d, _ := newTestDaemon(t, Options{Email: "bot@avfrisia.de", Recipient: "frisenbrief@avfrisia.de"}, sender)
+	d, _ := newTestDaemon(t, Options{Email: "bot@avfrisia.de", Name: "Frisenbrief-Bot", Recipient: "frisenbrief@avfrisia.de"}, sender)
 
 	if err := d.forward(context.Background(), msg, "frisenbrief@avfrisia.de"); err != nil {
 		t.Fatalf("forward: %v", err)
@@ -275,6 +275,9 @@ func TestForwardCarriesOriginalAndConverted(t *testing.T) {
 	mail := sender.mails[0]
 	if mail.From != "bot@avfrisia.de" || mail.To != "frisenbrief@avfrisia.de" {
 		t.Errorf("envelope = %q -> %q, want bot -> shared inbox", mail.From, mail.To)
+	}
+	if mail.FromName != "Frisenbrief-Bot" {
+		t.Errorf("FromName = %q, want the configured display name", mail.FromName)
 	}
 	if mail.Subject != "Wattbericht 3" {
 		t.Errorf("Subject = %q, want the original subject", mail.Subject)

@@ -1,6 +1,6 @@
 // Package forward builds the converted mail and sends it back to the
-// shared inbox: the original attachments plus every generated LaTeX file,
-// threaded into the original conversation.
+// mail's recipient: the original attachments plus every generated LaTeX
+// file, threaded into the original conversation.
 package forward
 
 import (
@@ -37,12 +37,15 @@ type Attachment struct {
 	Content []byte
 }
 
-// Mail is the outgoing mail built around an original Frisenbrief.
+// Mail is the outgoing mail built around the original mail.
 type Mail struct {
 	// From is the bot account: envelope sender and From header. The
 	// original sender is not reused — the mail would fail SPF.
 	From string
-	// To is the shared inbox the mail is delivered to.
+	// FromName is the display name rendered next to From, as
+	// "Name <address>". Empty sends only the address.
+	FromName string
+	// To is the recipient the mail is delivered to.
 	To string
 	// Subject is the original subject, kept for threading and filtering.
 	Subject string
@@ -165,7 +168,7 @@ func Render(m *Mail) (*bytes.Buffer, error) {
 		return nil, fmt.Errorf("could not generate the Message-ID: %w", err)
 	}
 	header.SetDate(time.Now())
-	header.SetAddressList("From", []*mail.Address{{Address: m.From}})
+	header.SetAddressList("From", []*mail.Address{{Name: m.FromName, Address: m.From}})
 	header.SetAddressList("To", []*mail.Address{{Address: m.To}})
 	header.SetSubject(m.Subject)
 	// The mail is generated automatically; the header marks it for other

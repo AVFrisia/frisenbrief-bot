@@ -153,6 +153,9 @@ func TestParseDaemonDefaults(t *testing.T) {
 	if opts.Recipient != "" {
 		t.Errorf("Recipient = %q, want the empty default (target from each mail's recipient headers)", opts.Recipient)
 	}
+	if opts.Name != "" {
+		t.Errorf("Name = %q, want the empty default (only the address)", opts.Name)
+	}
 	if len(opts.Folders) != 1 || opts.Folders[0] != "INBOX" {
 		t.Errorf("Folders = %v, want [INBOX]", opts.Folders)
 	}
@@ -171,6 +174,7 @@ func TestParseDaemonDefaults(t *testing.T) {
 // recipient falling back to --sent-to only when unset.
 func TestParseDaemonFlags(t *testing.T) {
 	opts, err := ParseDaemon(daemonArgs(
+		"--name", "Frisenbrief-Bot",
 		"--recipient", "redaktion@avfrisia.de",
 		"--folders", "INBOX, Frisenbrief ,Archiv,,",
 		"--interval", "90s",
@@ -179,6 +183,9 @@ func TestParseDaemonFlags(t *testing.T) {
 	), &strings.Builder{})
 	if err != nil {
 		t.Fatalf("ParseDaemon: %v", err)
+	}
+	if opts.Name != "Frisenbrief-Bot" {
+		t.Errorf("Name = %q, want the flag value", opts.Name)
 	}
 	if opts.Recipient != "redaktion@avfrisia.de" {
 		t.Errorf("Recipient = %q, want the flag value", opts.Recipient)

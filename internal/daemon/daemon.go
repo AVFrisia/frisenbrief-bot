@@ -41,6 +41,10 @@ type Options struct {
 	Host     string
 	Email    string
 	Password string
+	// Name is the display name rendered next to the sender address in
+	// the outgoing mails, as "Name <address>". Empty sends only the
+	// address.
+	Name string
 	// SentTo is the address an incoming mail must name to be processed.
 	// Empty disables the check: every mail is processed.
 	SentTo string
@@ -282,6 +286,7 @@ func (d *Daemon) forward(ctx context.Context, msg *fetch.Message, to string) err
 
 	return d.sender.Send(ctx, &forward.Mail{
 		From:        d.opts.Email,
+		FromName:    d.opts.Name,
 		To:          to,
 		Subject:     msg.Subject,
 		InReplyTo:   msg.MessageID,

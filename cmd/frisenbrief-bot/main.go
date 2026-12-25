@@ -175,6 +175,7 @@ func runDaemon(args []string) error {
 		Host:      opts.Host,
 		Email:     opts.Email,
 		Password:  opts.Password,
+		Name:      opts.Name,
 		SentTo:    opts.SentTo,
 		Recipient: opts.Recipient,
 		Folders:   opts.Folders,
