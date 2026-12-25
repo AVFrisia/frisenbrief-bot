@@ -31,7 +31,7 @@ func testMail() *Mail {
 		InReplyTo:  "<original@example.org>",
 		References: "<older@example.org> <original@example.org>",
 		ReplyTo:    "erika@example.org",
-		Body:       "Die Anhänge wurden konvertiert.\r\n",
+		Body:       "The attachments were converted.\r\n",
 		Attachments: []Attachment{
 			{Name: "artikel.docx", Content: []byte("docx-Inhalt")},
 			{Name: "artikel.tex", Content: []byte("% Von: Erika\r\n")},
@@ -111,7 +111,7 @@ func TestRenderRoundTrip(t *testing.T) {
 			t.Errorf("unexpected part header type %T", part.Header)
 		}
 	}
-	if !strings.Contains(bodyText, "Die Anhänge wurden konvertiert.") {
+	if !strings.Contains(bodyText, "The attachments were converted.") {
 		t.Errorf("body text missing or reencoded: %q", bodyText)
 	}
 	if strings.Join(names, ",") != "artikel.docx,artikel.tex" {
@@ -186,7 +186,7 @@ func (s *collectSession) AuthMechanisms() []string {
 
 func (s *collectSession) Auth(mech string) (sasl.Server, error) {
 	if mech != "PLAIN" {
-		return nil, errors.New("Mechanismus nicht unterstützt")
+		return nil, errors.New("mechanism not supported")
 	}
 	return sasl.NewPlainServer(func(_, username, password string) error {
 		if username != "bot@avfrisia.de" || password != "geheim" {
@@ -282,7 +282,7 @@ func TestSendViaStartTLS(t *testing.T) {
 		}
 		// The body travels quoted-printable encoded, so assert on a
 		// pure-ASCII fragment of it.
-		if !bytes.Contains(got.data, []byte("wurden konvertiert")) {
+		if !bytes.Contains(got.data, []byte("were converted")) {
 			t.Errorf("body did not reach the server:\n%s", got.data)
 		}
 	case <-time.After(5 * time.Second):

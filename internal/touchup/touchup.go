@@ -24,12 +24,12 @@ func File(path string) {
 	bin, err := latexindentPath()
 	if err != nil {
 		missingWarn.Do(func() {
-			slog.Warn("latexindent nicht gefunden, überspringe die Formatierung aller Dateien", "fehler", err)
+			slog.Warn("latexindent not found, skipping the formatting of all files", "error", err)
 		})
 		return
 	}
 	cmd := exec.Command(bin, path, "-s", "-m", "-o", path)
 	if err := cmd.Run(); err != nil {
-		slog.Warn("latexindent fehlgeschlagen", "datei", path, "fehler", err)
+		slog.Warn("latexindent failed", "file", path, "error", err)
 	}
 }

@@ -105,10 +105,10 @@ func TestEmailSkipsImages(t *testing.T) {
 		t.Errorf("got %v, want no tex files", files)
 	}
 	log := logs.String()
-	if strings.Contains(log, "Konvertierung fehlgeschlagen") {
+	if strings.Contains(log, "conversion failed") {
 		t.Errorf("image was logged as a conversion failure:\n%s", log)
 	}
-	if !strings.Contains(log, "Bild übersprungen") {
+	if !strings.Contains(log, "image skipped") {
 		t.Errorf("image skip was not logged:\n%s", log)
 	}
 }

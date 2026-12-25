@@ -12,7 +12,7 @@ import (
 
 // warningHeader is prepended to files whose formatting could not be
 // preserved, so editors know to check the original.
-const warningHeader = "% Achtung: Formatierung war nicht möglich.\r\n"
+const warningHeader = "% Warning: formatting was not possible.\r\n"
 
 // imageExtensions are the common image formats. Images cannot sensibly
 // become LaTeX text: they are never decoded, only archived as originals.
@@ -46,7 +46,7 @@ func From(ext string, content []byte) (string, error) {
 	ext = strings.ToLower(strings.TrimPrefix(ext, "."))
 	switch ext {
 	case "":
-		return "", fmt.Errorf("Anhang hat keine Dateiendung")
+		return "", fmt.Errorf("the attachment has no file extension")
 	case "tex":
 		// Already LaTeX: pass it through unchanged.
 		return string(content), nil
@@ -59,10 +59,10 @@ func From(ext string, content []byte) (string, error) {
 	}
 	formats, err := pandocInputFormats()
 	if err != nil {
-		return "", fmt.Errorf("pandoc ist nicht verfügbar: %w", err)
+		return "", fmt.Errorf("pandoc is not available: %w", err)
 	}
 	if !formats[ext] {
-		return "", fmt.Errorf("kein Konverter für .%s", ext)
+		return "", fmt.Errorf("no converter for .%s", ext)
 	}
 	// Pandoc already produces LaTeX; its output must not be escaped again.
 	return runConverter("pandoc", content, "-f", ext, "-t", "latex")
@@ -75,7 +75,7 @@ func runConverter(command string, content []byte, args ...string) (string, error
 		return run(exec.Command(command, append(args, path)...))
 	})
 	if err != nil {
-		return "", fmt.Errorf("%s fehlgeschlagen: %w", command, err)
+		return "", fmt.Errorf("%s failed: %w", command, err)
 	}
 	return out, nil
 }

@@ -29,7 +29,7 @@ const defaultSentTo = "frisenbrief@avfrisia.de"
 
 // envPassword lets scripts and containers provide the password without
 // putting it on the command line, where ps and the shell history would
-// expose it. It is only consulted when --passwort is unset.
+// expose it. It is only consulted when --password is unset.
 const envPassword = "IMAP_PASSWORD"
 
 // envHost and envEmail complete the same pattern for the daemon's
@@ -82,18 +82,18 @@ func Parse(args []string, in io.Reader, out io.Writer) (Options, error) {
 	fs.SetOutput(out)
 
 	var opts Options
-	var datum string
-	fs.StringVar(&opts.Host, "host", "", "E-Mail Server (IMAP) das gescannt wird")
-	fs.StringVar(&opts.Email, "email", "", "E-Mail Nutzer (Adresse)")
-	fs.StringVar(&opts.Password, "passwort", "", "Passwort des Kontos (alternativ Umgebungsvariable "+envPassword+")")
-	fs.StringVar(&opts.SentTo, "sent-to", defaultSentTo, "Adresse, an die die Frisenbriefe geschickt wurden")
-	fs.StringVar(&opts.Output, "output", "output", "Ausgabeordner für die LaTeX-Dateien")
-	fs.StringVar(&opts.Folder, "folder", "", "IMAP-Ordner, der durchsucht wird (leer = alle Ordner)")
-	fs.StringVar(&datum, "datum", "", "Datum, ab dem E-Mails gesucht werden. (Normalerweise Semesterbeginn)")
-	fs.BoolVar(&opts.All, "all", false, "verarbeitet alle E-Mails, ohne die Filter anzuwenden")
-	fs.BoolVar(&opts.Verbose, "verbose", false, "gibt strukturierte Meldungen zu jedem Schritt aus")
-	fs.BoolVar(&opts.Debug, "debug", false, "gibt Debug-Meldungen und den IMAP-Verkehr aus (Passwort wird geschwärzt)")
-	version := fs.Bool("version", false, "gibt die Version aus und beendet sich")
+	var date string
+	fs.StringVar(&opts.Host, "host", "", "IMAP server to scan")
+	fs.StringVar(&opts.Email, "email", "", "mail account (address)")
+	fs.StringVar(&opts.Password, "password", "", "account password (alternatively the environment variable "+envPassword+")")
+	fs.StringVar(&opts.SentTo, "sent-to", defaultSentTo, "address the Frisenbriefe were sent to")
+	fs.StringVar(&opts.Output, "output", "output", "output folder for the LaTeX files")
+	fs.StringVar(&opts.Folder, "folder", "", "IMAP folder to search (empty = all folders)")
+	fs.StringVar(&date, "date", "", "date from which mails are processed (normally the start of the semester)")
+	fs.BoolVar(&opts.All, "all", false, "process every mail without applying the filter")
+	fs.BoolVar(&opts.Verbose, "verbose", false, "print structured messages for every step")
+	fs.BoolVar(&opts.Debug, "debug", false, "print debug messages and the IMAP traffic (password is masked)")
+	version := fs.Bool("version", false, "print the version and exit")
 
 	if err := fs.Parse(args); err != nil {
 		return Options{}, err
@@ -108,12 +108,12 @@ func Parse(args []string, in io.Reader, out io.Writer) (Options, error) {
 	}
 
 	reader := bufio.NewReader(in)
-	prompt(&opts.Host, "IMAP Server: ", in, reader, out, false)
-	prompt(&opts.Email, "E-Mail: ", in, reader, out, false)
+	prompt(&opts.Host, "IMAP server: ", in, reader, out, false)
+	prompt(&opts.Email, "Email: ", in, reader, out, false)
 	prompt(&opts.Password, "Password: ", in, reader, out, true)
-	prompt(&datum, "Ab Datum (TT-MM-JJJJ): ", in, reader, out, false)
+	prompt(&date, "Since date (YYYY-MM-DD): ", in, reader, out, false)
 
-	since, err := parseDatum(datum)
+	since, err := parseDate(date)
 	if err != nil {
 		return Options{}, err
 	}
@@ -139,7 +139,7 @@ func Split(args []string) (string, []string, error) {
 	if strings.HasPrefix(args[0], "-") {
 		return CommandRun, args, nil
 	}
-	return "", nil, fmt.Errorf("unbekannter Unterbefehl %q – verfügbar sind %q und %q",
+	return "", nil, fmt.Errorf("unknown subcommand %q – available are %q and %q",
 		args[0], CommandRun, CommandDaemon)
 }
 
@@ -175,17 +175,17 @@ func ParseDaemon(args []string, out io.Writer) (DaemonOptions, error) {
 
 	var opts DaemonOptions
 	var folders string
-	fs.StringVar(&opts.Host, "host", "", "E-Mail Server (IMAP und SMTP) der benutzt wird (alternativ Umgebungsvariable "+envHost+")")
-	fs.StringVar(&opts.Email, "email", "", "E-Mail Nutzer (Adresse) (alternativ Umgebungsvariable "+envEmail+")")
-	fs.StringVar(&opts.Password, "passwort", "", "Passwort des Kontos (alternativ Umgebungsvariable "+envPassword+")")
-	fs.StringVar(&opts.SentTo, "sent-to", defaultSentTo, "Adresse, an die die Frisenbriefe geschickt wurden")
-	fs.StringVar(&opts.Recipient, "empfaenger", "", "Adresse, an die die konvertierten E-Mails geschickt werden (leer = wie --sent-to)")
-	fs.StringVar(&folders, "folders", "INBOX", "IMAP-Ordner, die beobachtet werden (durch Komma getrennt)")
-	fs.DurationVar(&opts.Interval, "intervall", defaultInterval, "spätestens nach dieser Zeit wird neu nach E-Mails gesucht (z. B. 5m)")
-	fs.IntVar(&opts.SMTPPort, "smtp-port", defaultSMTPPort, "SMTP-Port des Servers (587 mit STARTTLS, 465 mit implizitem TLS)")
-	fs.StringVar(&opts.StatePath, "state", defaultStatePath, "Datei, in der der verarbeitete Stand jedes Ordners gespeichert wird")
-	fs.BoolVar(&opts.Debug, "debug", false, "gibt Debug-Meldungen und den IMAP-Verkehr aus (Passwort wird geschwärzt)")
-	version := fs.Bool("version", false, "gibt die Version aus und beendet sich")
+	fs.StringVar(&opts.Host, "host", "", "mail server (IMAP and SMTP) to use (alternatively the environment variable "+envHost+")")
+	fs.StringVar(&opts.Email, "email", "", "mail account (address) (alternatively the environment variable "+envEmail+")")
+	fs.StringVar(&opts.Password, "password", "", "account password (alternatively the environment variable "+envPassword+")")
+	fs.StringVar(&opts.SentTo, "sent-to", defaultSentTo, "address the Frisenbriefe were sent to")
+	fs.StringVar(&opts.Recipient, "recipient", "", "address the converted mails are sent to (empty = same as --sent-to)")
+	fs.StringVar(&folders, "folders", "INBOX", "IMAP folders to watch (comma-separated)")
+	fs.DurationVar(&opts.Interval, "interval", defaultInterval, "new mail is checked at the latest after this time (e.g. 5m)")
+	fs.IntVar(&opts.SMTPPort, "smtp-port", defaultSMTPPort, "SMTP port of the server (587 with STARTTLS, 465 with implicit TLS)")
+	fs.StringVar(&opts.StatePath, "state", defaultStatePath, "file where the processed state of every folder is kept")
+	fs.BoolVar(&opts.Debug, "debug", false, "print debug messages and the IMAP traffic (password is masked)")
+	version := fs.Bool("version", false, "print the version and exit")
 
 	if err := fs.Parse(args); err != nil {
 		return DaemonOptions{}, err
@@ -213,22 +213,22 @@ func ParseDaemon(args []string, out io.Writer) (DaemonOptions, error) {
 		missing = append(missing, "--email")
 	}
 	if opts.Password == "" {
-		missing = append(missing, "--passwort")
+		missing = append(missing, "--password")
 	}
 	if len(missing) > 0 {
 		return DaemonOptions{}, fmt.Errorf(
-			"Der Daemon läuft ohne Eingaben: bitte %s angeben (alternativ die Umgebungsvariablen %s, %s und %s)",
+			"the daemon runs without input: please provide %s (alternatively the environment variables %s, %s and %s)",
 			strings.Join(missing, ", "), envHost, envEmail, envPassword)
 	}
 	if opts.SMTPPort <= 0 || opts.SMTPPort > 65535 {
-		return DaemonOptions{}, fmt.Errorf("Der SMTP-Port muss zwischen 1 und 65535 liegen, ist aber %d", opts.SMTPPort)
+		return DaemonOptions{}, fmt.Errorf("the SMTP port must be between 1 and 65535, but is %d", opts.SMTPPort)
 	}
 	if opts.Interval <= 0 {
-		return DaemonOptions{}, fmt.Errorf("Der Abruf-Intervall muss größer als 0 sein, ist aber %s", opts.Interval)
+		return DaemonOptions{}, fmt.Errorf("the poll interval must be greater than 0, but is %s", opts.Interval)
 	}
 	opts.Folders = parseFolders(folders)
 	if len(opts.Folders) == 0 {
-		return DaemonOptions{}, errors.New("Es wurde kein IMAP-Ordner angegeben")
+		return DaemonOptions{}, errors.New("no IMAP folder was given")
 	}
 	if opts.Recipient == "" {
 		opts.Recipient = opts.SentTo
@@ -248,11 +248,11 @@ func parseFolders(s string) []string {
 	return folders
 }
 
-// parseDatum parses the German-style date DD-MM-YYYY.
-func parseDatum(s string) (time.Time, error) {
-	d, err := time.Parse("02-01-2006", strings.TrimSpace(s))
+// parseDate parses an ISO date (YYYY-MM-DD).
+func parseDate(s string) (time.Time, error) {
+	d, err := time.Parse("2006-01-02", strings.TrimSpace(s))
 	if err != nil {
-		return time.Time{}, fmt.Errorf("ungültiges Datum %q, erwartet wird TT-MM-JJJJ", s)
+		return time.Time{}, fmt.Errorf("invalid date %q, expected is YYYY-MM-DD", s)
 	}
 	return d, nil
 }

@@ -51,12 +51,12 @@ func Connect(host, email, password string, debug bool) (*Session, error) {
 		},
 	})
 	if err != nil {
-		return nil, fmt.Errorf("Verbindung zu %s fehlgeschlagen: %w", host, err)
+		return nil, fmt.Errorf("connecting to %s failed: %w", host, err)
 	}
 	s.client = client
 	if err := client.Login(email, password).Wait(); err != nil {
 		s.Close()
-		return nil, fmt.Errorf("Anmeldung als %s fehlgeschlagen: %w", email, err)
+		return nil, fmt.Errorf("login as %s failed: %w", email, err)
 	}
 	return s, nil
 }
@@ -77,13 +77,13 @@ func (s *Session) Close() {
 func (s *Session) Status(folder string) (uidValidity, uidNext uint32, err error) {
 	selected, err := s.client.Select(folder, nil).Wait()
 	if err != nil {
-		return 0, 0, fmt.Errorf("Ordner %s konnte nicht geöffnet werden: %w", folder, err)
+		return 0, 0, fmt.Errorf("could not open folder %s: %w", folder, err)
 	}
 	if selected.UIDNext == 0 {
 		// Old RFC 2060 servers may leave UIDNEXT out. Without it the
 		// "start from now" snapshot is impossible — a loud, retried
 		// error beats a folder that silently never fetches anything.
-		return 0, 0, fmt.Errorf("Ordner %s: der Server meldet keine UIDNEXT, der Daemon kann so nicht feststellen, welche E-Mails neu sind", folder)
+		return 0, 0, fmt.Errorf("folder %s: the server does not report UIDNEXT, the daemon cannot tell which mails are new", folder)
 	}
 	return selected.UIDValidity, uint32(selected.UIDNext), nil
 }
@@ -101,7 +101,7 @@ func (s *Session) NewMessages(ctx context.Context, folder string, afterUID uint3
 	}
 	selected, err := s.client.Select(folder, nil).Wait()
 	if err != nil {
-		return Batch{}, fmt.Errorf("Ordner %s konnte nicht geöffnet werden: %w", folder, err)
+		return Batch{}, fmt.Errorf("could not open folder %s: %w", folder, err)
 	}
 	var batch Batch
 	if selected.NumMessages == 0 {
@@ -121,7 +121,7 @@ func (s *Session) NewMessages(ctx context.Context, folder string, afterUID uint3
 	if len(uids) == 0 {
 		return batch, nil
 	}
-	slog.Info("Passende E-Mails gefunden", "ordner", folder, "anzahl", len(uids))
+	slog.Info("matching mails found", "folder", folder, "count", len(uids))
 
 	messages, err := fetchFull(ctx, s.client, folder, uidBatches(uids))
 	if err != nil {
@@ -152,8 +152,8 @@ func newSince(envelopes []envelope, afterUID uint32, sentTo string) (uids []imap
 		if strings.Contains(env.to, sentTo) {
 			uids = append(uids, env.uid)
 		} else {
-			slog.Debug("E-Mail verworfen", "grund", "Empfänger passt nicht zum Filter",
-				"uid", env.uid, "an", env.to, "betreff", env.subject, "datum", env.date)
+			slog.Debug("mail discarded", "reason", "recipient does not match the filter",
+				"uid", env.uid, "to", env.to, "subject", env.subject, "date", env.date)
 		}
 	}
 	return uids, highest
@@ -169,7 +169,7 @@ func (s *Session) IdleWait(ctx context.Context, interval time.Duration) error {
 	if err != nil {
 		// Without IDLE the daemon only learns about new mail at the next
 		// tick. A one-off failure is harmless: the next wait tries again.
-		slog.Debug("IDLE nicht verfügbar, warte bis zum nächsten Abruf-Intervall", "fehler", err)
+		slog.Debug("IDLE unavailable, waiting until the next poll interval", "error", err)
 		return sleepCtx(ctx, interval)
 	}
 	timer := time.NewTimer(interval)
@@ -192,11 +192,11 @@ func (s *Session) IdleWait(ctx context.Context, interval time.Duration) error {
 // logged at Debug level: they surface through the next command anyway.
 func (s *Session) stopIdle(idle *imapclient.IdleCommand) {
 	if err := idle.Close(); err != nil {
-		slog.Debug("IDLE konnte nicht sauber beendet werden", "fehler", err)
+		slog.Debug("IDLE could not be stopped cleanly", "error", err)
 		return
 	}
 	if err := idle.Wait(); err != nil {
-		slog.Debug("IDLE-Bestätigung blieb aus", "fehler", err)
+		slog.Debug("the IDLE acknowledgement never arrived", "error", err)
 	}
 }
 
@@ -216,11 +216,11 @@ func fetchFull(ctx context.Context, client *imapclient.Client, folder string, se
 		for item := fetchCmd.Next(); item != nil; item = fetchCmd.Next() {
 			buffer, err := item.Collect()
 			if err != nil {
-				slog.Warn("E-Mail konnte nicht heruntergeladen werden", "ordner", folder, "uid", item.SeqNum, "fehler", err)
+				slog.Warn("could not download mail", "folder", folder, "uid", item.SeqNum, "error", err)
 				continue
 			}
 			if len(buffer.BodySection) == 0 {
-				slog.Warn("Server hat keinen Nachrichteninhalt geliefert", "ordner", folder, "uid", buffer.UID)
+				slog.Warn("the server delivered no message content", "folder", folder, "uid", buffer.UID)
 				continue
 			}
 
@@ -230,7 +230,7 @@ func fetchFull(ctx context.Context, client *imapclient.Client, folder string, se
 			case ctx.Err() != nil:
 				return nil, ctx.Err()
 			default:
-				slog.Warn("E-Mail konnte nicht gelesen werden", "ordner", folder, "uid", buffer.UID, "fehler", err)
+				slog.Warn("could not read mail", "folder", folder, "uid", buffer.UID, "error", err)
 				continue
 			}
 			msg.UID = buffer.UID
@@ -238,7 +238,7 @@ func fetchFull(ctx context.Context, client *imapclient.Client, folder string, se
 			messages = append(messages, msg)
 		}
 		if err := fetchCmd.Close(); err != nil {
-			slog.Warn("Abruf im Ordner unvollständig", "ordner", folder, "fehler", err)
+			slog.Warn("fetch incomplete in folder", "folder", folder, "error", err)
 		}
 	}
 	// The watermark logic relies on ascending order, and a server is

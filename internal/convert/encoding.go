@@ -64,6 +64,6 @@ func decodeAs(content []byte, charset string) string {
 		}
 	}
 
-	slog.Debug("Zeichensatz konnte nicht dekodiert werden, verwende UTF-8", "charset", charset)
+	slog.Debug("could not decode the charset, falling back to UTF-8", "charset", charset)
 	return strings.ToValidUTF8(string(content), string(utf8.RuneError))
 }

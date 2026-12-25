@@ -123,9 +123,9 @@
                 set -euo pipefail
                 grep -q 'ExecStart=.*daemon' "$unit"
                 grep -q 'ExecStart=.*--host=mail.example.org' "$unit"
-                grep -q 'ExecStart=.*--empfaenger=redaktion@avfrisia.de' "$unit"
+                grep -q 'ExecStart=.*--recipient=redaktion@avfrisia.de' "$unit"
                 grep -q 'ExecStart=.*--folders=INBOX,Frisenbrief' "$unit"
-                grep -q 'ExecStart=.*--intervall=90s' "$unit"
+                grep -q 'ExecStart=.*--interval=90s' "$unit"
                 grep -q 'ExecStart=.*--smtp-port=465' "$unit"
                 grep -q 'EnvironmentFile=/run/secrets/frisenbrief-bot.env' "$unit"
                 grep -q 'DynamicUser=true' "$unit"

@@ -144,7 +144,7 @@ func TestSaveRejectsUnwritablePath(t *testing.T) {
 	}
 	if err := store.Save(); err == nil {
 		t.Error("Save succeeded in a missing directory")
-	} else if !errors.Is(err, os.ErrNotExist) && !strings.Contains(err.Error(), "konnte nicht geschrieben werden") {
+	} else if !errors.Is(err, os.ErrNotExist) && !strings.Contains(err.Error(), "could not write the state file") {
 		t.Errorf("unexpected error shape: %v", err)
 	}
 }

@@ -94,11 +94,11 @@ func New(host string, port int, username, password string) *SMTP {
 func (s *SMTP) Send(ctx context.Context, m *Mail) error {
 	raw, err := Render(m)
 	if err != nil {
-		return fmt.Errorf("Nachricht konnte nicht erstellt werden: %w", err)
+		return fmt.Errorf("could not build the message: %w", err)
 	}
 	conn, err := s.dial(ctx)
 	if err != nil {
-		return fmt.Errorf("Verbindung zu %s fehlgeschlagen: %w", s.host, err)
+		return fmt.Errorf("connecting to %s failed: %w", s.host, err)
 	}
 	defer func() { _ = conn.Close() }()
 
@@ -111,17 +111,17 @@ func (s *SMTP) Send(ctx context.Context, m *Mail) error {
 	} else {
 		client, err = smtp.NewClientStartTLS(conn, s.tlsConf())
 		if err != nil {
-			return fmt.Errorf("STARTTLS fehlgeschlagen: %w", err)
+			return fmt.Errorf("STARTTLS failed: %w", err)
 		}
 	}
 	defer func() { _ = client.Close() }()
 	client.CommandTimeout = commandTimeout
 
 	if err := client.Auth(sasl.NewPlainClient("", s.username, s.password)); err != nil {
-		return fmt.Errorf("SMTP-Anmeldung als %s fehlgeschlagen: %w", s.username, err)
+		return fmt.Errorf("SMTP login as %s failed: %w", s.username, err)
 	}
 	if err := client.SendMail(m.From, []string{m.To}, raw); err != nil {
-		return fmt.Errorf("E-Mail konnte nicht gesendet werden: %w", err)
+		return fmt.Errorf("the mail could not be sent: %w", err)
 	}
 	// QUIT is politeness: the delivery already happened, so its failure
 	// is ignored and the connection closed either way.
@@ -162,7 +162,7 @@ func (s *SMTP) tlsConf() *tls.Config {
 func Render(m *Mail) (*bytes.Buffer, error) {
 	var header mail.Header
 	if err := header.GenerateMessageID(); err != nil {
-		return nil, fmt.Errorf("Message-ID konnte nicht erzeugt werden: %w", err)
+		return nil, fmt.Errorf("could not generate the Message-ID: %w", err)
 	}
 	header.SetDate(time.Now())
 	header.SetAddressList("From", []*mail.Address{{Address: m.From}})

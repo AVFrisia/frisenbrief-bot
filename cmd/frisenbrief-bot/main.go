@@ -76,10 +76,10 @@ func runOnce(args []string) error {
 	defer status.Stop() // leaves a clean line on every error path
 
 	if !opts.Debug {
-		status.Start(fmt.Sprintf("Verbinde mit %s …", opts.Host))
+		status.Start(fmt.Sprintf("Connecting to %s …", opts.Host))
 	}
 	if err := os.MkdirAll(opts.Output, 0o755); err != nil {
-		return fmt.Errorf("Ausgabeordner konnte nicht erstellt werden: %w", err)
+		return fmt.Errorf("could not create the output folder: %w", err)
 	}
 
 	// Ctrl-C or SIGTERM end the run at the next batch boundary; the
@@ -120,11 +120,11 @@ func runOnce(args []string) error {
 	})
 	if err := g.Wait(); err != nil {
 		if errors.Is(err, context.Canceled) {
-			return errors.New("Abgebrochen: Signal empfangen")
+			return errors.New("Aborted: signal received")
 		}
 		// The deferred Stop clears the spinner line before main prints
 		// the error.
-		return fmt.Errorf("Abruf abgebrochen: %w", err)
+		return fmt.Errorf("fetch aborted: %w", err)
 	}
 	status.Stop() // the summary must not race the spinner
 	printSummary(os.Stderr, delivered, texFilesCount, opts.Output, time.Since(start))
@@ -145,8 +145,8 @@ func runDaemon(args []string) error {
 		level = slog.LevelDebug
 	}
 	initLogging(os.Stderr, level)
-	slog.Info("Daemon gestartet", "version", cli.Version,
-		"ordner", strings.Join(opts.Folders, ", "), "intervall", opts.Interval)
+	slog.Info("daemon started", "version", cli.Version,
+		"folders", strings.Join(opts.Folders, ", "), "interval", opts.Interval)
 
 	store, err := state.Load(opts.StatePath)
 	if err != nil {
@@ -157,7 +157,7 @@ func runDaemon(args []string) error {
 	// since the last successful save would go out again. Fail fast
 	// instead of silently misbehaving.
 	if err := store.Save(); err != nil {
-		return fmt.Errorf("Zustandsdatei %s ist nicht beschreibbar: %w", opts.StatePath, err)
+		return fmt.Errorf("state file %s is not writable: %w", opts.StatePath, err)
 	}
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
@@ -182,9 +182,9 @@ func runDaemon(args []string) error {
 		Debug:     opts.Debug,
 	}, store, sender)
 	if err := d.Run(ctx); err != nil && !errors.Is(err, context.Canceled) {
-		return fmt.Errorf("Daemon beendet: %w", err)
+		return fmt.Errorf("daemon exited: %w", err)
 	}
-	slog.Info("Daemon beendet")
+	slog.Info("daemon stopped")
 	return nil
 }
 
@@ -210,9 +210,9 @@ func logLevel(verbose, debug bool) slog.Level {
 // printSummary writes the one-line result the user sees after the
 // spinner is gone.
 func printSummary(out io.Writer, mails, tex int, output string, took time.Duration) {
-	_, _ = fmt.Fprintf(out, "Fertig: %s, %s in %s (%s)\n",
-		plural(mails, "E-Mail", "E-Mails"),
-		plural(tex, "LaTeX-Datei", "LaTeX-Dateien"),
+	_, _ = fmt.Fprintf(out, "Done: %s, %s in %s (%s)\n",
+		plural(mails, "mail", "mails"),
+		plural(tex, "LaTeX file", "LaTeX files"),
 		output, took.Round(time.Second))
 }
 

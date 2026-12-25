@@ -33,7 +33,7 @@ const (
 // errForward marks a failure while forwarding a single mail. It is not a
 // connection problem: the mail stays unsent, the watermark stays behind
 // and the mail is retried after the next wait.
-var errForward = errors.New("Weiterleitung fehlgeschlagen")
+var errForward = errors.New("forwarding failed")
 
 // Options configures the daemon.
 type Options struct {
@@ -152,7 +152,7 @@ func (d *Daemon) watch(ctx context.Context, folder string) error {
 		}
 		opened, err := d.open(folder)
 		if err != nil {
-			slog.Warn("Verbindung fehlgeschlagen, neuer Versuch folgt", "ordner", folder, "fehler", err, "warte", delay)
+			slog.Warn("connection failed, retrying", "folder", folder, "error", err, "wait", delay)
 		} else {
 			// session only ends with an error; a cancelled context
 			// surfaces through ctx and ends the watcher cleanly.
@@ -161,7 +161,7 @@ func (d *Daemon) watch(ctx context.Context, folder string) error {
 			if ctx.Err() != nil {
 				return ctx.Err()
 			}
-			slog.Warn("Verbindung verloren, neuer Versuch folgt", "ordner", folder, "fehler", err, "warte", delay)
+			slog.Warn("connection lost, retrying", "folder", folder, "error", err, "wait", delay)
 		}
 		if err := sleepCtx(ctx, delay); err != nil {
 			return err
@@ -197,9 +197,9 @@ func (d *Daemon) startUID(folder string, opened Opened) {
 		return
 	}
 	if _, known := d.store.LastUID(folder); known {
-		slog.Warn("Die UIDVALIDITY des Ordners hat sich geändert – der gespeicherte Stand ist wertlos, es wird ab jetzt weitergelesen", "ordner", folder)
+		slog.Warn("the folder's UIDVALIDITY changed – the stored state is worthless, reading from now on", "folder", folder)
 	} else {
-		slog.Info("Erster Start für diesen Ordner: E-Mails, die vor dem Start des Dienstes angekommen sind, werden nicht weitergeleitet", "ordner", folder)
+		slog.Info("first run for this folder: mails that arrived before the service started are not forwarded", "folder", folder)
 	}
 	if err := d.store.Advance(folder, opened.UIDValidity, opened.UIDNext-1); err != nil {
 		slog.Error(err.Error())
@@ -218,14 +218,14 @@ func (d *Daemon) cycle(ctx context.Context, folder string, box Mailbox, uidValid
 	}
 	for _, msg := range batch.Messages {
 		if len(msg.Attachments) == 0 {
-			slog.Info("E-Mail ohne Anhänge übersprungen", "ordner", folder, "uid", msg.UID, "betreff", msg.Subject)
+			slog.Info("mail without attachments skipped", "folder", folder, "uid", msg.UID, "subject", msg.Subject)
 		} else {
 			if err := d.forward(ctx, msg); err != nil {
-				slog.Error("E-Mail konnte nicht weitergeleitet werden, neuer Versuch nach der nächsten Wartezeit",
-					"ordner", folder, "uid", msg.UID, "betreff", msg.Subject, "fehler", err)
+				slog.Error("could not forward the mail, retrying after the next wait",
+					"folder", folder, "uid", msg.UID, "subject", msg.Subject, "error", err)
 				return fmt.Errorf("%w: %w", errForward, err)
 			}
-			slog.Info("E-Mail weitergeleitet", "ordner", folder, "uid", msg.UID, "an", d.opts.Recipient)
+			slog.Info("mail forwarded", "folder", folder, "uid", msg.UID, "to", d.opts.Recipient)
 		}
 		if err := d.advance(folder, uidValidity, uint32(msg.UID)); err != nil {
 			slog.Error(err.Error())
@@ -251,8 +251,8 @@ func (d *Daemon) advance(folder string, uidValidity, uid uint32) error {
 // forward converts msg's attachments and sends them to the shared inbox:
 // the original attachments plus every generated .tex file.
 func (d *Daemon) forward(ctx context.Context, msg *fetch.Message) error {
-	slog.Info("E-Mail wird verarbeitet", "ordner", msg.Folder, "uid", msg.UID,
-		"absender", msg.Sender, "betreff", msg.Subject)
+	slog.Info("processing mail", "folder", msg.Folder, "uid", msg.UID,
+		"sender", msg.Sender, "subject", msg.Subject)
 	files := process.Convert(msg)
 	for i, file := range files {
 		files[i].Content = process.Touchup(file.Name, file.Content)
@@ -310,13 +310,13 @@ func replyTo(msg *fetch.Message) string {
 func body(msg *fetch.Message) string {
 	date := msg.Date
 	if date == "" {
-		date = "unbekannt"
+		date = "unknown"
 	}
 	return fmt.Sprintf(
-		"Die Anhänge dieser E-Mail wurden automatisch nach LaTeX konvertiert und liegen zusätzlich bei.\r\n\r\n"+
-			"Ursprünglicher Absender: %s\r\n"+
-			"Ursprüngliches Empfangsdatum: %s\r\n\r\n"+
-			"Automatisch erstellt von frisenbrief-bot.\r\n",
+		"The attachments of this mail were automatically converted to LaTeX and are attached in addition.\r\n\r\n"+
+			"Original sender: %s\r\n"+
+			"Original date of receipt: %s\r\n\r\n"+
+			"Automatically created by frisenbrief-bot.\r\n",
 		msg.Sender, date)
 }
 
