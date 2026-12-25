@@ -1,5 +1,5 @@
 # --- Build stage: compile a static binary -----------------------------------
-FROM golang:1.26-bookworm AS build
+FROM golang:1.27-bookworm AS build
 
 # VERSION is the version reported by --version (v-prefixed tag or dev).
 ARG VERSION=dev
