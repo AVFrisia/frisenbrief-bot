@@ -39,6 +39,7 @@ Two modes behind subcommands (`cli.Split` dispatches in `cmd/frisenbrief-bot/mai
 - The package version comes from the flake (`self.shortRev` / `dirtyShortRev` / `dev`) and is injected into `internal/cli.Version` via ldflags; don't hardcode versions there.
 - `nixosModules.default` is a wrapper module defined in `flake.nix`: it imports `nixos/frisenbrief-bot.nix` and defaults `services.frisenbrief-bot.package` (`mkDefault`) to the flake's own package, so the Go toolchain matches the flake's pinned nixpkgs. The inner module has no package default on purpose; vendoring only the module file requires setting `package` explicitly.
 - The module's `path` carries the four converters (`pandoc`, `antiword`, `poppler-utils`, `texlivePackages.latexindent`); the `converters` flake check runs all of them from exactly that PATH, so a broken `latexindent` wrapper fails the check instead of production.
+- Flag spellings are coupled in three places: the daemon code (`internal/cli`), the module's `execFlags` (`nixos/frisenbrief-bot.nix`) and the eval check's greps (`flake.nix`). Renaming a flag means updating all three in one commit — the eval check fails loudly if they drift apart.
 - Current nixpkgs unstable renamed `poppler_utils` to `"poppler-utils"` (quoted attribute access needed inside `with`-scopes — a bare quoted string is not a package reference).
 - super-linter v5 lints changed `.nix` files with nixpkgs-fmt; the flake `formatter` is nixpkgs-fmt for the same reason. `nixpkgs-fmt` writes in place without flags (`-w` is not a valid flag).
 

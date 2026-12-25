@@ -17,27 +17,27 @@ Fertige Programme für Windows, macOS und Linux gibt es auf der [Releases-Seite]
 [johannes@kirby frisenbrief-bot]$ go run ./cmd/frisenbrief-bot -h
 Usage of frisenbrief-bot:
   -all
-        process every mail without applying the filter
+    	process every mail without applying the filter
   -date string
-        date from which mails are processed (normally the start of the semester)
+    	date from which mails are processed (normally the start of the semester)
   -debug
-        print debug messages and the IMAP traffic (password is masked)
+    	print debug messages and the IMAP traffic (password is masked)
   -email string
-        mail account (address)
+    	mail account (address)
   -folder string
-        IMAP folder to search (empty = all folders)
+    	IMAP folder to search (empty = all folders)
   -host string
-        IMAP server to scan
+    	IMAP server to scan
   -output string
-        output folder for the LaTeX files (default "output")
+    	output folder for the LaTeX files (default "output")
   -password string
-        account password (alternatively the environment variable IMAP_PASSWORD)
+    	account password (alternatively the environment variable IMAP_PASSWORD)
   -sent-to string
-        address the Frisenbriefe were sent to (default "frisenbrief@avfrisia.de")
+    	address the Frisenbriefe were sent to (default "frisenbrief@avfrisia.de")
   -verbose
-        print structured messages for every step
+    	print structured messages for every step
   -version
-        print the version and exit
+    	print the version and exit
 ```
 
 Wenn keine Argumente gegeben sind, wird interaktiv angefragt. Das Passwort wird dabei nicht mitgeechoed. Für Skripte und Container lässt sich das Passwort alternativ über die Umgebungsvariable `IMAP_PASSWORD` setzen – so landet es weder in der Shell-History noch in der Prozessliste.
@@ -55,27 +55,27 @@ Der Unterbefehl `daemon` macht aus dem Bot einen Dienst: Er beobachtet die konfi
 [johannes@kirby frisenbrief-bot]$ frisenbrief-bot daemon -h
 Usage of frisenbrief-bot daemon:
   -debug
-        print debug messages and the IMAP traffic (password is masked)
+    	print debug messages and the IMAP traffic (password is masked)
   -email string
-        mail account (address) (alternatively the environment variable IMAP_EMAIL)
+    	mail account (address) (alternatively the environment variable IMAP_EMAIL)
   -folders string
-        IMAP folders to watch (comma-separated) (default "INBOX")
+    	IMAP folders to watch (comma-separated) (default "INBOX")
   -host string
-        mail server (IMAP and SMTP) to use (alternatively the environment variable IMAP_HOST)
+    	mail server (IMAP and SMTP) to use (alternatively the environment variable IMAP_HOST)
   -interval duration
-        new mail is checked at the latest after this time (e.g. 5m) (default 5m0s)
+    	new mail is checked at the latest after this time (e.g. 5m) (default 5m0s)
   -password string
-        account password (alternatively the environment variable IMAP_PASSWORD)
+    	account password (alternatively the environment variable IMAP_PASSWORD)
   -recipient string
-        address the converted mails are sent to (empty = same as --sent-to)
+    	address the converted mails are sent to (empty = same as --sent-to)
   -sent-to string
-        address the Frisenbriefe were sent to (default "frisenbrief@avfrisia.de")
+    	address the Frisenbriefe were sent to (default "frisenbrief@avfrisia.de")
   -smtp-port int
-        SMTP port of the server (587 with STARTTLS, 465 with implicit TLS) (default 587)
+    	SMTP port of the server (587 with STARTTLS, 465 with implicit TLS) (default 587)
   -state string
-        file where the processed state of every folder is kept (default "frisenbrief-bot.state.json")
+    	file where the processed state of every folder is kept (default "frisenbrief-bot.state.json")
   -version
-        print the version and exit
+    	print the version and exit
 ```
 
 Wie das funktioniert:

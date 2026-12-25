@@ -252,7 +252,7 @@ func parseFolders(s string) []string {
 func parseDate(s string) (time.Time, error) {
 	d, err := time.Parse("2006-01-02", strings.TrimSpace(s))
 	if err != nil {
-		return time.Time{}, fmt.Errorf("invalid date %q, expected is YYYY-MM-DD", s)
+		return time.Time{}, fmt.Errorf("invalid date %q, expected YYYY-MM-DD", s)
 	}
 	return d, nil
 }
