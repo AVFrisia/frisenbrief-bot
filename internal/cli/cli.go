@@ -1,9 +1,8 @@
-// Package cli parses command-line arguments and asks interactively for
-// anything the caller left out.
+// Package cli parses the daemon's command-line arguments. A service must
+// start without a terminal: missing values are an error, never a prompt.
 package cli
 
 import (
-	"bufio"
 	"errors"
 	"flag"
 	"fmt"
@@ -11,8 +10,6 @@ import (
 	"os"
 	"strings"
 	"time"
-
-	"golang.org/x/term"
 )
 
 // Version is printed by --version. Release builds set it with
@@ -37,15 +34,9 @@ const (
 	envEmail = "IMAP_EMAIL"
 )
 
-// Command names accepted on the command line.
-const (
-	// CommandRun is the one-off pipeline: fetch everything since a date,
-	// convert it and write the LaTeX files to the output folder.
-	CommandRun = "run"
-	// CommandDaemon is the service mode: watch the configured folders,
-	// convert every new Frisenbrief and forward it to the shared inbox.
-	CommandDaemon = "daemon"
-)
+// CommandDaemon is the service mode: watch the configured folders,
+// convert every new Frisenbrief and forward it to the shared inbox.
+const CommandDaemon = "daemon"
 
 // defaults of the daemon flags. The state file lives next to the working
 // directory so a systemd unit can point --state at /var/lib explicitly.
@@ -55,89 +46,22 @@ const (
 	defaultStatePath = "frisenbrief-bot.state.json"
 )
 
-// Options holds everything the bot needs to run.
-type Options struct {
-	Host     string
-	Email    string
-	Password string
-	SentTo   string
-	Since    time.Time
-	Output   string
-	Folder   string
-	All      bool
-	// Verbose shows the structured log messages for every step. Without
-	// it only the spinner, warnings and errors are printed.
-	Verbose bool
-	Debug   bool
-}
-
-// Parse interprets args and returns the resulting options. Missing values
-// are requested interactively: prompts go to out, input is read from in,
-// and the password is read with echoing disabled when in is a terminal.
-func Parse(args []string, in io.Reader, out io.Writer) (Options, error) {
-	fs := flag.NewFlagSet("frisenbrief-bot", flag.ContinueOnError)
-	fs.SetOutput(out)
-
-	var opts Options
-	var date string
-	fs.StringVar(&opts.Host, "host", "", "IMAP server to scan")
-	fs.StringVar(&opts.Email, "email", "", "mail account (address)")
-	fs.StringVar(&opts.Password, "password", "", "account password (alternatively the environment variable "+envPassword+")")
-	fs.StringVar(&opts.SentTo, "sent-to", "", "address the mails must name to be processed (empty = every mail with attachments)")
-	fs.StringVar(&opts.Output, "output", "output", "output folder for the LaTeX files")
-	fs.StringVar(&opts.Folder, "folder", "", "IMAP folder to search (empty = all folders)")
-	fs.StringVar(&date, "date", "", "date from which mails are processed (normally the start of the semester)")
-	fs.BoolVar(&opts.All, "all", false, "process every mail without applying the filter")
-	fs.BoolVar(&opts.Verbose, "verbose", false, "print structured messages for every step")
-	fs.BoolVar(&opts.Debug, "debug", false, "print debug messages and the IMAP traffic (password is masked)")
-	version := fs.Bool("version", false, "print the version and exit")
-
-	if err := fs.Parse(args); err != nil {
-		return Options{}, err
-	}
-	if *version {
-		_, _ = fmt.Fprintf(out, "frisenbrief-bot %s\n", Version)
-		return Options{}, ErrVersion
-	}
-
-	if opts.Password == "" {
-		opts.Password = os.Getenv(envPassword)
-	}
-
-	reader := bufio.NewReader(in)
-	prompt(&opts.Host, "IMAP server: ", in, reader, out, false)
-	prompt(&opts.Email, "Email: ", in, reader, out, false)
-	prompt(&opts.Password, "Password: ", in, reader, out, true)
-	prompt(&date, "Since date (YYYY-MM-DD): ", in, reader, out, false)
-
-	since, err := parseDate(date)
-	if err != nil {
-		return Options{}, err
-	}
-	opts.Since = since
-	return opts, nil
-}
-
 // Split splits args into a subcommand and the flags that follow it. The
-// one-off pipeline is the default: it runs when the first argument is
-// missing, a flag or "run". An unknown non-flag argument is rejected —
-// silently running the one-off pipeline over a typo like "daemn" would
-// surprise the caller.
+// daemon is the default: it runs when the first argument is missing, a
+// flag or "daemon". An unknown non-flag argument is rejected — silently
+// running the daemon over a typo like "daemn" would surprise the caller.
 func Split(args []string) (string, []string, error) {
 	if len(args) == 0 {
-		return CommandRun, args, nil
+		return CommandDaemon, args, nil
 	}
-	switch args[0] {
-	case CommandRun:
-		return CommandRun, args[1:], nil
-	case CommandDaemon:
+	if args[0] == CommandDaemon {
 		return CommandDaemon, args[1:], nil
 	}
 	if strings.HasPrefix(args[0], "-") {
-		return CommandRun, args, nil
+		return CommandDaemon, args, nil
 	}
-	return "", nil, fmt.Errorf("unknown subcommand %q – available are %q and %q",
-		args[0], CommandRun, CommandDaemon)
+	return "", nil, fmt.Errorf("unknown subcommand %q – the only subcommand is %q",
+		args[0], CommandDaemon)
 }
 
 // DaemonOptions holds everything the daemon needs to run continuously.
@@ -169,9 +93,9 @@ type DaemonOptions struct {
 	Debug     bool
 }
 
-// ParseDaemon interprets the daemon flags. Unlike the one-off pipeline it
-// never prompts: a service must start without a terminal. Missing values
-// are reported as an error instead.
+// ParseDaemon interprets the daemon flags. It never prompts: a service
+// must start without a terminal. Missing values are reported as an error
+// instead.
 func ParseDaemon(args []string, out io.Writer) (DaemonOptions, error) {
 	fs := flag.NewFlagSet("frisenbrief-bot daemon", flag.ContinueOnError)
 	fs.SetOutput(out)
@@ -247,42 +171,4 @@ func parseFolders(s string) []string {
 		}
 	}
 	return folders
-}
-
-// parseDate parses an ISO date (YYYY-MM-DD).
-func parseDate(s string) (time.Time, error) {
-	d, err := time.Parse("2006-01-02", strings.TrimSpace(s))
-	if err != nil {
-		return time.Time{}, fmt.Errorf("invalid date %q, expected YYYY-MM-DD", s)
-	}
-	return d, nil
-}
-
-// prompt fills target with a value read from in if it is still empty.
-// raw is the underlying input, used to detect a terminal for hidden
-// prompts; lines is the shared buffered reader that all prompts read
-// their line from.
-func prompt(target *string, label string, raw io.Reader, lines *bufio.Reader, out io.Writer, hidden bool) {
-	if *target != "" {
-		return
-	}
-	_, _ = fmt.Fprint(out, label)
-
-	if hidden {
-		if f, ok := raw.(interface{ Fd() uintptr }); ok && lines.Buffered() == 0 && term.IsTerminal(int(f.Fd())) {
-			// A terminal: read the password without echoing it.
-			// Buffered input (e.g. pasted lines) is read normally
-			// instead, because ReadPassword reads straight from the
-			// file descriptor and would block on input that is
-			// already waiting in the buffer.
-			if pw, err := term.ReadPassword(int(f.Fd())); err == nil {
-				_, _ = fmt.Fprintln(out)
-				*target = string(pw)
-				return
-			}
-		}
-	}
-
-	line, _ := lines.ReadString('\n')
-	*target = strings.TrimRight(line, "\r\n")
 }

@@ -1,5 +1,5 @@
 {
-  description = "Frisenbrief-Bot: converts mail attachments to LaTeX, as a one-off run or a forwarding daemon";
+  description = "Frisenbrief-Bot: converts mail attachments to LaTeX and forwards the results by mail";
 
   inputs.nixpkgs.url = "github:NixOS/nixpkgs/nixos-unstable";
 

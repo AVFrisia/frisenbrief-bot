@@ -1,37 +1,10 @@
 package fetch
 
 import (
-	"slices"
 	"testing"
 
 	imap "github.com/emersion/go-imap/v2"
 )
-
-func TestSeqBatches(t *testing.T) {
-	tests := []struct {
-		name  string
-		total uint32
-		want  []string
-	}{
-		{"empty folder", 0, nil},
-		{"less than one batch", 3, []string{"1:3"}},
-		{"exactly one batch", 100, []string{"1:100"}},
-		{"two full batches", 200, []string{"1:100", "101:200"}},
-		{"partial last batch", 101, []string{"1:100", "101"}},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			sets := seqBatches(tt.total)
-			var got []string
-			for _, set := range sets {
-				got = append(got, set.String())
-			}
-			if !slices.Equal(got, tt.want) {
-				t.Errorf("seqBatches(%d) = %v, want %v", tt.total, got, tt.want)
-			}
-		})
-	}
-}
 
 func TestUidBatches(t *testing.T) {
 	if got := uidBatches(nil); len(got) != 0 {

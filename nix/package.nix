@@ -20,7 +20,7 @@ buildGoModule {
   # CI (.github/workflows/go.yml) covers them with the right setup.
   doCheck = false;
 
-  vendorHash = "sha256-8rrs9EZMBJh/SQ3K8bghfSUwBLq5LkQofZ19GxCRNkI=";
+  vendorHash = "sha256-IWPZ48ViuJLi+/Q8LYqZy/Nmcp5Qu/l1VyvUcH3rSsU=";
 
   # --version reports the nix revision the package was built from.
   ldflags = [

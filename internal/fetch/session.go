@@ -1,6 +1,6 @@
-// This file holds the daemon's long-lived counterpart to the one-off
-// Stream: one authenticated connection that fetches incrementally by UID
-// and waits for new mail with IMAP IDLE.
+// This file holds the daemon's long-lived IMAP session: one authenticated
+// connection that fetches incrementally by UID and waits for new mail
+// with IMAP IDLE.
 
 package fetch
 
@@ -91,8 +91,8 @@ func (s *Session) Status(folder string) (uidValidity, uidNext uint32, err error)
 // NewMessages fetches every mail in folder with a UID above afterUID: the
 // mails that name sentTo in their recipient headers come back in
 // Messages, the rejected ones are logged and only advance Highest. The
-// filter is applied client-side like in Stream, deliberately without a
-// date limit: which mails are new is decided by the UID watermark alone.
+// filter is applied client-side, deliberately without a date limit:
+// which mails are new is decided by the UID watermark alone.
 func (s *Session) NewMessages(ctx context.Context, folder string, afterUID uint32, sentTo string) (Batch, error) {
 	if afterUID == ^uint32(0) {
 		// A watermark of MaxUint32 has nowhere left to go; treat it as
@@ -138,9 +138,8 @@ func (s *Session) NewMessages(ctx context.Context, folder string, afterUID uint3
 // re-delivered — and re-forwarded — on every poll. An empty sentTo
 // disables the recipient check: every new mail is kept. Of the rest it
 // keeps the UIDs of the mails naming sentTo, in ascending order, and
-// reports the highest UID examined. Like in Stream, the envelope
-// recipients are already lowercase (parseEnvelope lowercases them);
-// sentTo is lowered here.
+// reports the highest UID examined. The envelope recipients are already
+// lowercase (parseEnvelope lowercases them); sentTo is lowered here.
 func newSince(envelopes []envelope, afterUID uint32, sentTo string) (uids []imap.UID, highest imap.UID) {
 	sentTo = strings.ToLower(sentTo)
 	for _, env := range envelopes {

@@ -29,12 +29,13 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     texlive-extra-utils \
     && rm -rf /var/lib/apt/lists/*
 
-# A dedicated unprivileged user runs the bot. The output folder is
+# A dedicated unprivileged user runs the bot. The state folder is
 # created up front and owned by that user, so a bind mount only needs
-# matching permissions on the host side.
+# matching permissions on the host side. Without a persistent --state
+# the daemon loses its watermark on every restart.
 RUN useradd --create-home --uid 1000 frisia \
-    && mkdir -p /usr/src/app/output \
-    && chown frisia:frisia /usr/src/app/output
+    && mkdir -p /usr/src/app/state \
+    && chown frisia:frisia /usr/src/app/state
 
 WORKDIR /usr/src/app
 

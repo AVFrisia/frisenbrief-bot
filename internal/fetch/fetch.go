@@ -1,5 +1,4 @@
-// Package fetch connects to an IMAP server and streams the messages that
-// match the configured search criteria.
+// Package fetch connects to an IMAP server and fetches mail messages.
 //
 // The filter is applied client-side after fetching message headers, not
 // through IMAP SEARCH: server-side search behavior varies too much between
@@ -9,15 +8,14 @@ package fetch
 import (
 	"bytes"
 	"context"
-	"errors"
 	"fmt"
 	"io"
 	"log/slog"
 	"mime"
 	"net"
 	netmail "net/mail"
+	"os"
 	"regexp"
-	"slices"
 	"strings"
 	"time"
 
@@ -26,8 +24,6 @@ import (
 	message "github.com/emersion/go-message"
 	_ "github.com/emersion/go-message/charset" // registers non-UTF-8 charsets
 	"github.com/emersion/go-message/mail"
-
-	"github.com/AVFrisia/frisenbrief-bot/internal/ui"
 )
 
 // imapPort is the default port for implicit-TLS IMAP.
@@ -87,167 +83,19 @@ type Message struct {
 	Attachments []Attachment
 }
 
-// Options configures the IMAP connection and the search.
-type Options struct {
-	Host     string
-	Email    string
-	Password string
-	// SentTo is the address an incoming mail must name to be processed.
-	// Empty disables the recipient check: every mail passes.
-	SentTo string
-	Since  time.Time
-	// Folder restricts the search to a single mailbox. Empty means all
-	// selectable mailboxes of the account.
-	Folder string
-	// All disables the filter: every message in every searched mailbox
-	// is processed.
-	All bool
-	// Debug enables verbose logging and logs the raw IMAP traffic
-	// (with the password masked).
-	Debug bool
-}
-
-// Stream connects to the IMAP server and processes every selectable
-// mailbox: it fetches the message headers, applies the filter client-side
-// and downloads every matching message that has attachments — or, with All
-// set, every message without filtering. The channel is closed when the
-// session ends. It returns how many messages were handed to out.
-// Individual messages that cannot be read are logged and skipped; an
-// error is only returned when the session itself fails.
-func Stream(ctx context.Context, opts Options, out chan<- *Message) (int, error) {
-	client, err := dial(opts.Host, opts.Debug, nil)
-	if err != nil {
-		return 0, fmt.Errorf("connecting to %s failed: %w", opts.Host, err)
-	}
-	defer func() {
-		// LOGOUT is polite towards the server; the connection is closed
-		// either way.
-		_ = client.Logout().Wait()
-		_ = client.Close()
-	}()
-
-	if err := client.Login(opts.Email, opts.Password).Wait(); err != nil {
-		return 0, fmt.Errorf("login as %s failed: %w", opts.Email, err)
-	}
-
-	folders := listFolders(client, opts)
-	if len(folders) == 0 {
-		return 0, errors.New("no searchable folders found")
-	}
-	ui.Setf("Searching %d folders …", len(folders))
-	if opts.All {
-		slog.Debug("filter disabled: every mail is processed")
-	}
-
-	// The filter compares lowercased strings: parseEnvelope lowercases
-	// the recipient headers, so lower the filter value once here.
-	sentTo := strings.ToLower(opts.SentTo)
-
-	matched := 0   // messages that passed the filter (or all, with --all)
-	delivered := 0 // of those, messages that actually had attachments
-	for _, folder := range folders {
-		if err := ctx.Err(); err != nil {
-			return delivered, err
-		}
-		selected, err := client.Select(folder, nil).Wait()
-		if err != nil {
-			slog.Warn("could not open folder", "folder", folder, "error", err)
-			continue
-		}
-		slog.Debug("folder opened", "folder", folder, "messages", selected.NumMessages)
-		if selected.NumMessages == 0 {
-			continue
-		}
-
-		var sets []imap.NumSet
-		var total int
-		if opts.All {
-			// Without the filter, a header pass would be wasted work:
-			// download every message directly by sequence range.
-			slog.Info("processing every mail", "folder", folder, "count", selected.NumMessages)
-			matched += int(selected.NumMessages)
-			total = int(selected.NumMessages)
-			sets = seqBatches(selected.NumMessages)
-		} else {
-			ui.Setf("Checking mails in %s …", folder)
-			envelopes, err := fetchEnvelopes(ctx, client, folder, seqBatches(selected.NumMessages))
-			if err != nil {
-				return delivered, err
-			}
-			var uids []imap.UID
-			for _, env := range envelopes {
-				if ok, reason := env.matches(sentTo, opts.Since); ok {
-					uids = append(uids, env.uid)
-				} else {
-					slog.Debug("mail discarded", "folder", folder, "uid", env.uid,
-						"reason", reason, "to", env.to, "subject", env.subject,
-						"date", env.date)
-				}
-			}
-			if len(uids) == 0 {
-				continue
-			}
-			slog.Info("matching mails found", "folder", folder, "count", len(uids))
-			matched += len(uids)
-			total = len(uids)
-			sets = uidBatches(uids)
-		}
-
-		count, err := streamFolder(ctx, client, folder, sets, total, out)
-		delivered += count
-		if err != nil {
-			return delivered, err
-		}
-	}
-
-	if delivered == 0 {
-		switch {
-		case matched == 0 && opts.All:
-			slog.Warn("even without the filter no mails were found – the searched folders are empty.")
-		case matched == 0:
-			slog.Warn("no mails found. Check --sent-to and --date; --debug shows why every mail was discarded, and --all processes every mail.")
-		default:
-			slog.Warn("the found mails contained no attachments.")
-		}
-	}
-	return delivered, nil
-}
-
 // dial connects with implicit TLS and adds the default port if needed.
-// With debug set, the raw IMAP traffic is logged to the console writer,
-// with the LOGIN arguments masked. unilateral receives unsolicited
-// server data; nil disables the callbacks.
+// With debug set, the raw IMAP traffic is logged to stderr, with the
+// LOGIN arguments masked. unilateral receives unsolicited server data;
+// nil disables the callbacks.
 func dial(host string, debug bool, unilateral *imapclient.UnilateralDataHandler) (*imapclient.Client, error) {
 	if _, _, err := net.SplitHostPort(host); err != nil {
 		host = net.JoinHostPort(host, imapPort)
 	}
 	options := &imapclient.Options{UnilateralDataHandler: unilateral}
 	if debug {
-		options.DebugWriter = &maskingWriter{w: ui.Writer()}
+		options.DebugWriter = &maskingWriter{w: os.Stderr}
 	}
 	return imapclient.DialTLS(host, options)
-}
-
-// listFolders returns the selectable mailboxes of the account: the single
-// folder named in Options.Folder if set, otherwise every folder LIST
-// reports as selectable.
-func listFolders(client *imapclient.Client, opts Options) []string {
-	if opts.Folder != "" {
-		return []string{opts.Folder}
-	}
-
-	var folders []string
-	list := client.List("", "*", nil)
-	for data := list.Next(); data != nil; data = list.Next() {
-		if slices.Contains(data.Attrs, imap.MailboxAttrNoSelect) {
-			slog.Debug("folder skipped, cannot be opened", "folder", data.Mailbox)
-			continue
-		}
-		folders = append(folders, data.Mailbox)
-	}
-	slog.Info("connected", "folders", len(folders))
-	slog.Debug("folder list", "folders", strings.Join(folders, ", "))
-	return folders
 }
 
 // envelope is the header subset fetched for every message to decide
@@ -258,23 +106,6 @@ type envelope struct {
 	from    string
 	to      string    // To, Cc and delivery headers, joined for matching
 	date    time.Time // zero if missing or unparsable
-}
-
-// matches reports whether the message passes the filter, and why not.
-// An empty sentTo disables the recipient check: every mail passes. Both
-// sides must already be lowercase: parseEnvelope lowercases the
-// recipient headers and the caller lowercases sentTo once up front.
-func (e envelope) matches(sentTo string, since time.Time) (bool, string) {
-	if sentTo != "" && !strings.Contains(e.to, sentTo) {
-		return false, "recipient does not match the filter"
-	}
-	switch {
-	case e.date.IsZero():
-		return false, "date missing or unparsable"
-	case e.date.Before(since):
-		return false, "date is before the cutoff"
-	}
-	return true, ""
 }
 
 // fetchEnvelopes fetches the filter headers of the messages described by
@@ -367,78 +198,6 @@ func uidBatches(uids []imap.UID) []imap.NumSet {
 		sets = append(sets, imap.UIDSetNum(uids[start:end]...))
 	}
 	return sets
-}
-
-// seqBatches covers the messages 1..total with FETCH sets of fetchBatch
-// messages each.
-func seqBatches(total uint32) []imap.NumSet {
-	var sets []imap.NumSet
-	for start := uint32(1); start <= total; start += fetchBatch {
-		stop := min(start+fetchBatch-1, total)
-		set := imap.SeqSetNum(start)
-		set.AddRange(start, stop)
-		sets = append(sets, set)
-	}
-	return sets
-}
-
-// streamFolder downloads the messages described by sets from the currently
-// selected folder, parses them and sends every message with attachments to
-// out. It returns how many messages were delivered.
-func streamFolder(ctx context.Context, client *imapclient.Client, folder string, sets []imap.NumSet, total int, out chan<- *Message) (int, error) {
-	delivered := 0
-	processed := 0
-	ui.Setf("Loading mails from %s (%d/%d) …", folder, processed, total)
-	for _, set := range sets {
-		if err := ctx.Err(); err != nil {
-			return delivered, err
-		}
-
-		fetchCmd := client.Fetch(set, &imap.FetchOptions{
-			UID:         true,
-			BodySection: []*imap.FetchItemBodySection{{Peek: true}},
-		})
-		for item := fetchCmd.Next(); item != nil; item = fetchCmd.Next() {
-			buffer, err := item.Collect()
-			processed++
-			ui.Setf("Loading mails from %s (%d/%d) …", folder, processed, total)
-			if err != nil {
-				slog.Warn("could not download mail", "folder", folder, "uid", item.SeqNum, "error", err)
-				continue
-			}
-			if len(buffer.BodySection) == 0 {
-				slog.Warn("the server delivered no message content", "folder", folder, "uid", buffer.UID)
-				continue
-			}
-
-			msg, err := parseMessage(buffer.BodySection[0].Bytes)
-			switch {
-			case err == nil:
-			case ctx.Err() != nil:
-				return delivered, ctx.Err()
-			default:
-				slog.Warn("could not read mail", "folder", folder, "uid", buffer.UID, "error", err)
-				continue
-			}
-			msg.UID = buffer.UID
-			msg.Folder = folder
-
-			if len(msg.Attachments) > 0 {
-				select {
-				case out <- msg:
-					delivered++
-				case <-ctx.Done():
-					return delivered, ctx.Err()
-				}
-			} else {
-				slog.Debug("mail without attachments skipped", "folder", folder, "uid", msg.UID, "subject", msg.Subject)
-			}
-		}
-		if err := fetchCmd.Close(); err != nil {
-			slog.Warn("fetch incomplete in folder", "folder", folder, "error", err)
-		}
-	}
-	return delivered, nil
 }
 
 // headerFilename extracts the attachment filename from Content-Disposition

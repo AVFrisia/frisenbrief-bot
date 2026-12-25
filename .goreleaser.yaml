@@ -80,3 +80,4 @@ release:
     - **macOS:** macOS blockiert Programme unbekannter Herkunft. Rechtsklick auf `frisenbrief-bot` → „Öffnen“ → nochmals „Öffnen“.
     - Die SHA256-Prüfsummen aller Dateien stehen in `checksums.txt`.
     - **Dauerbetrieb unter Linux:** Mit `frisenbrief-bot daemon` läuft der Bot als Dienst, der neue E-Mails automatisch weiterleitet. Die beiliegende Datei `frisenbrief-bot.service` installiert ihn als systemd-Dienst — die README beschreibt die Einrichtung.
+    - Der Bot ist ein Dienst: Ohne Zugangsdaten (`--host`, `--email`, `--password` oder die Umgebungsvariablen `IMAP_HOST`, `IMAP_EMAIL`, `IMAP_PASSWORD`) startet er nicht und sagt, was ihm fehlt.
