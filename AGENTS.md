@@ -53,7 +53,7 @@ Two modes behind subcommands (`cli.Split` dispatches in `cmd/frisenbrief-bot/mai
 ## CI notes
 
 - super-linter (`.github/workflows/linter.yml`) runs with `VALIDATE_GO=false`; Go is linted by golangci-lint in go.yml instead. Don't re-enable Go there.
-- super-linter also runs textlint with a terminology rule that forbids "E-Mail" — wrong for the German docs. The override in `.github/linters/.textlintrc` (super-linter's config directory) disables that rule.
+- super-linter also runs textlint with a terminology rule that wants "email" instead of "E-Mail" — wrong for the German docs. The config in `.github/linters/.textlintrc` (super-linter's config directory) excludes exactly that default term while keeping the rest of the rule active; textlint fails on a config with no active rules at all.
   markdownlint's MD013 line limit is 400 with code blocks exempt, which the README's flag-help blocks rely on. jscpd runs with a 0% duplicate threshold on changed files: extract shared test helpers instead of ignoring it.
 - The Docker image publishes to `ghcr.io/avfrisia/frisenbrief-bot` on every push to `main` and is cosign-signed; `pull_request` builds don't push.
 - The CLI version (`internal/cli/cli.go`) defaults to `dev`; GoReleaser and the Docker build (`ARG VERSION`) inject the real one via `-ldflags "-X github.com/AVFrisia/frisenbrief-bot/internal/cli.Version=…"`, so don't hardcode versions there.
