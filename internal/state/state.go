@@ -35,11 +35,11 @@ func Load(path string) (*Store, error) {
 		return &Store{path: path, folders: map[string]Folder{}}, nil
 	}
 	if err != nil {
-		return nil, fmt.Errorf("Zustandsdatei %s konnte nicht gelesen werden: %w", path, err)
+		return nil, fmt.Errorf("could not read the state file %s: %w", path, err)
 	}
 	var store Store
 	if err := json.Unmarshal(raw, &store.folders); err != nil {
-		return nil, fmt.Errorf("Zustandsdatei %s ist beschädigt: %w", path, err)
+		return nil, fmt.Errorf("the state file %s is corrupt: %w", path, err)
 	}
 	if store.folders == nil {
 		store.folders = map[string]Folder{}
@@ -110,7 +110,7 @@ func (s *Store) saveLocked() error {
 	}
 	tmp, err := os.CreateTemp(dir, base+".tmp*")
 	if err != nil {
-		return fmt.Errorf("Zustandsdatei %s konnte nicht geschrieben werden: %w", s.path, err)
+		return fmt.Errorf("could not write the state file %s: %w", s.path, err)
 	}
 	tmpName := tmp.Name()
 	_, err = tmp.Write(raw)
@@ -131,7 +131,7 @@ func (s *Store) saveLocked() error {
 		_ = os.Remove(tmpName)
 	}
 	if err != nil {
-		return fmt.Errorf("Zustandsdatei %s konnte nicht geschrieben werden: %w", s.path, err)
+		return fmt.Errorf("could not write the state file %s: %w", s.path, err)
 	}
 	return nil
 }
