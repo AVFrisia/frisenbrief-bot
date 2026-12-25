@@ -14,6 +14,10 @@ Progress lives in `internal/state` (per-folder UIDVALIDITY + last-seen UID, JSON
 - Nix: `nix flake check` builds the package, the converter probe and the NixOS module eval check; `nix build .#frisenbrief-bot` builds the binary; `nix fmt` (nixpkgs-fmt, matching super-linter v5) formats the .nix files. Run `nix flake check` whenever `nix/` or `nixos/` changes.
 - Tests are offline unit tests; no IMAP server or credentials needed.
 
+## Commit messages
+
+Commit messages follow the [Conventional Commits 1.0.0](https://www.conventionalcommits.org/en/v1.0.0/) specification: `<type>(<scope>): <description>`, with the description in English and in the imperative mood. Types: `feat`, `fix`, `docs`, `style`, `refactor`, `perf`, `test`, `build`, `ci`, `chore`, `revert`; scopes name the affected area (`daemon`, `fetch`, `convert`, `forward`, `cli`, `process`, `nix`, `docker`, …). Breaking changes get `!` before the colon or a `BREAKING CHANGE:` footer (`feat!:` / `fix!:`) — the release versioning is manual (tag push), but the notation documents the break. Details and examples: `CONTRIBUTING.md`.
+
 ## Gotchas
 
 - The converter needs external tools at runtime: `pandoc`, `antiword`, `pdftotext` (poppler-utils), `latexindent` (texlive-extra-utils). All four are installed in the Dockerfile's runtime stage (debian:bookworm-slim). `internal/process/process_test.go` builds a real `.docx` with pandoc and skips silently when pandoc is missing — a green test run without pandoc does not cover it.
