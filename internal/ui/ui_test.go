@@ -39,15 +39,15 @@ func TestSpinnerRendersActivity(t *testing.T) {
 	}
 
 	buf.Reset()
-	s.Setf("Lade E-Mails aus INBOX (%d/%d) …", 3, 25)
-	want = erase + "⠋ Lade E-Mails aus INBOX (3/25) …"
+	s.Setf("Loading mails from INBOX (%d/%d) …", 3, 25)
+	want = erase + "⠋ Loading mails from INBOX (3/25) …"
 	if got := buf.String(); !strings.Contains(got, want) {
 		t.Errorf("Setf rendered %q, want it to contain %q", got, want)
 	}
 
 	buf.Reset()
 	s.Add(2)
-	want = erase + "⠋ Lade E-Mails aus INBOX (3/25) … · 2 fertig"
+	want = erase + "⠋ Loading mails from INBOX (3/25) … · 2 done"
 	if got := buf.String(); got != want {
 		t.Errorf("Add rendered %q, want %q", got, want)
 	}
@@ -182,7 +182,7 @@ func TestGlobalCallsReachInstalledSpinner(t *testing.T) {
 	}
 	buf.Reset()
 	Add(3)
-	if got := buf.String(); !strings.Contains(got, "· 3 fertig") {
+	if got := buf.String(); !strings.Contains(got, "· 3 done") {
 		t.Errorf("Add did not reach the spinner: %q", got)
 	}
 	// Writer() must route through the spinner's line-aware writer.

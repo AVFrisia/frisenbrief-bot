@@ -13,5 +13,13 @@ coverage.*
 # Program output default folder
 output/
 
+# Daemon state default file (created by smoke runs)
+frisenbrief-bot.state.json
+
+# Nix build results
+result
+result-*
+.direnv
+
 # Go build artifact from building inside cmd/frisenbrief-bot
 /main

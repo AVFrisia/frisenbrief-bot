@@ -5,15 +5,18 @@ Notes for AI coding agents working on this repository.
 ## Project
 
 Frisenbrief-Bot fetches mails sent to the Frisenbrief address over IMAP and converts their attachments to LaTeX, sorted by sender and subject.
-Pipeline: `cmd/frisenbrief-bot/main.go` → `internal/cli` (flags + interactive prompts) → `internal/fetch` (IMAP, streams over a channel) →
-`internal/process` (worker pool, writes each mail's attachments + LaTeX under `output/`) → `internal/convert` → `internal/touchup` (latexindent).
+Two modes behind subcommands (`cli.Split` dispatches in `cmd/frisenbrief-bot/main.go`):
 
-This branch is the Go rewrite; `main` still holds the old Python implementation (poetry). Don't use files on `main` as a reference for the current code.
+- `run` (default, bare invocation): the one-off pipeline — `cmd/frisenbrief-bot/main.go` → `internal/cli` (flags + interactive prompts) → `internal/fetch` (IMAP, streams over a channel) → `internal/process` (worker pool, writes each mail's attachments + LaTeX under `output/`) → `internal/convert` → `internal/touchup` (latexindent).
+- `daemon` (the core mode going forward): `internal/daemon` watches the configured folders with one persistent IMAP connection each (`internal/fetch` session: incremental UID fetch + IMAP IDLE with poll fallback), converts in memory via `process.Convert`, and forwards every new mail to the shared inbox via `internal/forward` (SMTP, same host and credentials as IMAP).
+  Progress lives in `internal/state` (per-folder UIDVALIDITY + last-seen UID, JSON, atomic save).
 
 ## Commands
 
-- Run: `go run ./cmd/frisenbrief-bot`. Missing flag values (`--host`, `--email`, `--passwort`, `--datum`) are prompted interactively; the password is read without echo, so the program needs a real terminal or piped stdin.
+- Run: `go run ./cmd/frisenbrief-bot` (one-off) or `go run ./cmd/frisenbrief-bot daemon --host … --email …` (service). The daemon takes host, email and password from `IMAP_HOST`, `IMAP_EMAIL` and `IMAP_PASSWORD` when the flags are unset (flags win) — that is how the shipped `frisenbrief-bot.service` is configured.
+  Missing `run` flag values (`--host`, `--email`, `--password`, `--date`) are prompted interactively; the password is read without echo, so the program needs a real terminal or piped stdin. The daemon never prompts.
 - Verify like CI does (`.github/workflows/go.yml`): `go test -race -v ./...`, `go build -v ./...`, then `golangci-lint run --timeout=5m`. Run all three before pushing.
+- Nix: `nix flake check` builds the package, the converter probe and the NixOS module eval check; `nix build .#frisenbrief-bot` builds the binary; `nix fmt` (nixpkgs-fmt, matching super-linter v5) formats the .nix files. Run `nix flake check` whenever `nix/` or `nixos/` changes.
 - Tests are offline unit tests; no IMAP server or credentials needed.
 
 ## Gotchas
@@ -23,13 +26,35 @@ This branch is the Go rewrite; `main` still holds the old Python implementation 
   but only extensions that `pandoc --list-input-formats` reports. Common image formats are skipped before conversion via `convert.IsImage` (`internal/process`): they are only archived under `original/`, never decoded, and logged at Debug level.
   Pandoc's output is already LaTeX and must NOT be run through the escaper again (there is a regression test for this).
 - A missing or failing `latexindent` is only a warning, never an error (`internal/touchup`).
-- The `--sent-to`/`--datum` filter is applied client-side after fetching headers (To, Cc, Bcc, Resent-To, Delivered-To, X-Original-To), deliberately not via IMAP SEARCH — server behavior varies and filter decisions must show up in the `--debug` log. Don't replace it with a server-side search.
+- The `--sent-to`/`--date` filter is applied client-side after fetching headers (To, Cc, Bcc, Resent-To, Delivered-To, X-Original-To), deliberately not via IMAP SEARCH — server behavior varies and filter decisions must show up in the `--debug` log. Don't replace it with a server-side search.
 - `--version` returns the sentinel `cli.ErrVersion`; `main()` treats it as success.
-- User-facing strings (prompts, errors, usage text) are German, including Germanized flag names and the `TT-MM-JJJJ` date format (Go layout `02-01-2006`); code comments are English. Preserve that split.
+- Language split: everything in the code — identifiers, comments, flags, log and error messages, prompts, CLI output and the forwarded mail's body note — is English. German is reserved for user-facing documentation only: `README.md`, the GoReleaser `release.header`, and the `frisenbrief-bot.service` install comments.
+  Test fixtures may contain German text content (they exercise the charset escaping and filename sanitizing); the umlaut map in `convert/latex.go` is code data, not a string.
+- Subcommands: `cli.Split` treats a missing first argument, a flag or `run` as the one-off pipeline; any other non-flag first argument is an error (no silent fallback). `ParseDaemon` never prompts — a service must start without a terminal; missing values are an error instead.
+  It falls back to `IMAP_HOST`/`IMAP_EMAIL`/`IMAP_PASSWORD` for host, email and password (flags win) and has no `--verbose`: the daemon logs every step on Info level, `--debug` adds Debug.
+- Daemon watermark policy (`internal/daemon`): a mail counts as processed only after a successful forward (`forward.Sender`); on SMTP failure the cycle stops at that mail and retries it after the next wait, so later mails are re-fetched but never double-sent. Rejected and attachment-less mails count as decided.
+  The first run snapshots UIDNext-1 ("start from now") into the state file; a changed UIDVALIDITY resets the folder the same way. `runDaemon` probes state writability at startup and refuses to start otherwise.
+- The forward builds on the original mail: `From` is the bot account (SPF), `Reply-To`/`In-Reply-To`/`References` come from the original headers (`fetch.Message` carries them), and attachments are originals plus the `process.Convert` results.
+  `process.Convert` is the shared in-memory core; `process.Email` (disk) and the daemon both build on it, and `process.Touchup` round-trips latexindent through a temp file for the daemon path.
+- SMTP (`internal/forward`): same host/credentials as IMAP, port 587 STARTTLS (default) or 465 implicit TLS; `New` strips an IMAP port suffix from `--host`. `Render` builds the RFC 5322 message with go-message/mail. The tests run a real local go-smtp server (with `AuthSession` PLAIN) for both TLS paths — keep that offline.
+- Daemon robustness: the poll interval bounds most failure modes, but an `client.Idle()` call against a silently dead connection (no TCP RST) can block indefinitely — the connection was healthy moments before, so the window is small. If this ever bites, a bounded IDLE-acknowledgement wait is the fix.
+- On NixOS dev machines, plain `go test` may fail with `fork/exec …/x.test: no such file or directory` for packages that pull in `net` (cgo dynamic linking against a stale interpreter path). Run `CGO_ENABLED=0 go test ./...` locally, or `go test -race` (works with CGO); CI on Ubuntu is unaffected and runs the race detector.
+
+## Nix notes
+
+- `nix/package.nix` builds with `buildGoModule`; its `vendorHash` must be updated whenever `go.mod`/`go.sum` change — `nix build .#frisenbrief-bot` fails and prints the expected hash.
+- The package version comes from the flake (`self.shortRev` / `dirtyShortRev` / `dev`) and is injected into `internal/cli.Version` via ldflags; don't hardcode versions there.
+- `nixosModules.default` is a wrapper module defined in `flake.nix`: it imports `nixos/frisenbrief-bot.nix` and defaults `services.frisenbrief-bot.package` (`mkDefault`) to the flake's own package, so the Go toolchain matches the flake's pinned nixpkgs. The inner module has no package default on purpose; vendoring only the module file requires setting `package` explicitly.
+- The module's `path` carries the four converters (`pandoc`, `antiword`, `poppler-utils`, `texlivePackages.latexindent`); the `converters` flake check runs all of them from exactly that PATH, so a broken `latexindent` wrapper fails the check instead of production.
+- Flag spellings are coupled in three places: the daemon code (`internal/cli`), the module's `execFlags` (`nixos/frisenbrief-bot.nix`) and the eval check's greps (`flake.nix`). Renaming a flag means updating all three in one commit — the eval check fails loudly if they drift apart.
+- Current nixpkgs unstable renamed `poppler_utils` to `"poppler-utils"` (quoted attribute access needed inside `with`-scopes — a bare quoted string is not a package reference).
+- super-linter v5 lints changed `.nix` files with nixpkgs-fmt; the flake `formatter` is nixpkgs-fmt for the same reason. `nixpkgs-fmt` writes in place without flags (`-w` is not a valid flag).
 
 ## CI notes
 
 - super-linter (`.github/workflows/linter.yml`) runs with `VALIDATE_GO=false`; Go is linted by golangci-lint in go.yml instead. Don't re-enable Go there.
+- super-linter also runs textlint with a terminology rule that wants "email" instead of "E-Mail" — wrong for the German docs. The config in `.github/linters/.textlintrc` (super-linter's config directory) excludes exactly that default term while keeping the rest of the rule active; textlint fails on a config with no active rules at all.
+  markdownlint's MD013 line limit is 400 with code blocks exempt, which the README's flag-help blocks rely on. jscpd runs with a 0% duplicate threshold on changed files: extract shared test helpers instead of ignoring it.
 - The Docker image publishes to `ghcr.io/avfrisia/frisenbrief-bot` on every push to `main` and is cosign-signed; `pull_request` builds don't push.
 - The CLI version (`internal/cli/cli.go`) defaults to `dev`; GoReleaser and the Docker build (`ARG VERSION`) inject the real one via `-ldflags "-X github.com/AVFrisia/frisenbrief-bot/internal/cli.Version=…"`, so don't hardcode versions there.
 - Releases run GoReleaser (config in `.goreleaser.yaml`, invoked by `release.yml` on a `v*` tag push): it builds Linux/macOS/Windows archives (amd64+arm64, `macos` naming, .zip for Windows) plus `checksums.txt` and creates the GitHub release with a German per-OS download table from `release.header`.

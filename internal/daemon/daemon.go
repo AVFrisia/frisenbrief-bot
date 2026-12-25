@@ -1,0 +1,333 @@
+// Package daemon runs the bot as a service: it watches the configured
+// IMAP folders, converts the attachments of every new Frisenbrief to
+// LaTeX and forwards the result to the shared inbox.
+//
+// Every folder gets its own connection and its own goroutine. Progress
+// is kept per folder as a UID watermark in the state store: a mail is
+// only marked processed after it was successfully forwarded, so a crash
+// or a failed send costs a retry, never a lost or double-sent mail.
+package daemon
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"log/slog"
+	"time"
+
+	"golang.org/x/sync/errgroup"
+
+	"github.com/AVFrisia/frisenbrief-bot/internal/fetch"
+	"github.com/AVFrisia/frisenbrief-bot/internal/forward"
+	"github.com/AVFrisia/frisenbrief-bot/internal/process"
+	"github.com/AVFrisia/frisenbrief-bot/internal/state"
+)
+
+// Reconnect pacing. A lost connection is retried with a growing pause so
+// a broken server does not turn into a busy loop.
+const (
+	reconnectDelay    = 30 * time.Second
+	maxReconnectDelay = 10 * time.Minute
+)
+
+// errForward marks a failure while forwarding a single mail. It is not a
+// connection problem: the mail stays unsent, the watermark stays behind
+// and the mail is retried after the next wait.
+var errForward = errors.New("forwarding failed")
+
+// Options configures the daemon.
+type Options struct {
+	Host     string
+	Email    string
+	Password string
+	// SentTo is the address an incoming mail must name to be processed.
+	SentTo string
+	// Recipient is the address the converted mail is forwarded to.
+	Recipient string
+	// Folders are the IMAP folders watched for new mail.
+	Folders []string
+	// Interval is how often new mail is polled at the latest; between
+	// polls the IMAP IDLE extension reports new mail immediately.
+	Interval time.Duration
+	Debug    bool
+}
+
+// Mailbox is the daemon's view of one watched folder. It is an interface
+// so the loop can be tested without an IMAP server.
+type Mailbox interface {
+	// NewMessages reports the mails newer than after that match the
+	// filter, and the highest UID the folder has reached.
+	NewMessages(ctx context.Context, after uint32) (fetch.Batch, error)
+	// IdleWait blocks until new mail, the poll interval or ctx.
+	IdleWait(ctx context.Context, interval time.Duration) error
+	// Close logs out.
+	Close()
+}
+
+// Opened is a live connection to one folder, with the mailbox state the
+// watermark logic needs.
+type Opened struct {
+	Mailbox
+	UIDValidity uint32
+	// UIDNext is the UID the next new mail will get; the first-run
+	// watermark is UIDNext-1, everything else predates the daemon.
+	UIDNext uint32
+}
+
+// Daemon watches folders and forwards every new Frisenbrief converted to
+// LaTeX.
+type Daemon struct {
+	opts   Options
+	store  *state.Store
+	sender forward.Sender
+	// open connects to a folder; replaceable for tests.
+	open func(folder string) (Opened, error)
+}
+
+// New wires the daemon together: one SMTP sender shared by all folders,
+// and one IMAP connection per folder.
+func New(opts Options, store *state.Store, sender forward.Sender) *Daemon {
+	return &Daemon{opts: opts, store: store, sender: sender, open: openFolder(opts)}
+}
+
+// openFolder returns the production opener: a fresh IMAP session bound
+// to one folder.
+func openFolder(opts Options) func(string) (Opened, error) {
+	return func(folder string) (Opened, error) {
+		sess, err := fetch.Connect(opts.Host, opts.Email, opts.Password, opts.Debug)
+		if err != nil {
+			return Opened{}, err
+		}
+		uidValidity, uidNext, err := sess.Status(folder)
+		if err != nil {
+			sess.Close()
+			return Opened{}, err
+		}
+		return Opened{
+			Mailbox:     imapMailbox{sess: sess, folder: folder, sentTo: opts.SentTo},
+			UIDValidity: uidValidity,
+			UIDNext:     uidNext,
+		}, nil
+	}
+}
+
+// imapMailbox adapts a fetch.Session to the per-folder Mailbox interface.
+type imapMailbox struct {
+	sess   *fetch.Session
+	folder string
+	sentTo string
+}
+
+func (m imapMailbox) NewMessages(ctx context.Context, after uint32) (fetch.Batch, error) {
+	return m.sess.NewMessages(ctx, m.folder, after, m.sentTo)
+}
+
+func (m imapMailbox) IdleWait(ctx context.Context, interval time.Duration) error {
+	return m.sess.IdleWait(ctx, interval)
+}
+
+func (m imapMailbox) Close() {
+	m.sess.Close()
+}
+
+// Run watches every folder until ctx ends. Folder goroutines only stop
+// on ctx: lost connections and failed forwards are retried inside.
+func (d *Daemon) Run(ctx context.Context) error {
+	g, ctx := errgroup.WithContext(ctx)
+	for _, folder := range d.opts.Folders {
+		g.Go(func() error {
+			return d.watch(ctx, folder)
+		})
+	}
+	return g.Wait()
+}
+
+// watch keeps one folder connected: every connection loss is followed by
+// a reconnect with a growing pause.
+func (d *Daemon) watch(ctx context.Context, folder string) error {
+	delay := reconnectDelay
+	for {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		opened, err := d.open(folder)
+		if err != nil {
+			slog.Warn("connection failed, retrying", "folder", folder, "error", err, "wait", delay)
+		} else {
+			// session only ends with an error; a cancelled context
+			// surfaces through ctx and ends the watcher cleanly.
+			err = d.session(ctx, folder, opened)
+			opened.Close()
+			if ctx.Err() != nil {
+				return ctx.Err()
+			}
+			slog.Warn("connection lost, retrying", "folder", folder, "error", err, "wait", delay)
+		}
+		if err := sleepCtx(ctx, delay); err != nil {
+			return err
+		}
+		delay = min(delay*2, maxReconnectDelay)
+	}
+}
+
+// session runs fetch cycles over one connection until it breaks or ctx
+// ends. Between cycles the session idles, waking on server push or at
+// the latest after the poll interval.
+func (d *Daemon) session(ctx context.Context, folder string, opened Opened) error {
+	d.startUID(folder, opened)
+	for {
+		err := d.cycle(ctx, folder, opened, opened.UIDValidity)
+		if err != nil && ctx.Err() == nil && !errors.Is(err, errForward) {
+			return err
+		}
+		// A forward failure is already logged; the mail is retried after
+		// the next wait. The watermark did not move past it.
+		if err := opened.IdleWait(ctx, d.opts.Interval); err != nil {
+			return err
+		}
+	}
+}
+
+// startUID decides where fetching starts: at the stored watermark, or —
+// on the very first run or after the folder was rebuilt (UIDVALIDITY
+// changed) — at "now", so nothing old is forwarded. The snapshot is
+// stored immediately so a restart right after does not re-forward.
+func (d *Daemon) startUID(folder string, opened Opened) {
+	if validity, known := d.store.UIDValidity(folder); known && validity == opened.UIDValidity {
+		return
+	}
+	if _, known := d.store.LastUID(folder); known {
+		slog.Warn("the folder's UIDVALIDITY changed – the stored state is worthless, reading from now on", "folder", folder)
+	} else {
+		slog.Info("first run for this folder: mails that arrived before the service started are not forwarded", "folder", folder)
+	}
+	if err := d.store.Advance(folder, opened.UIDValidity, opened.UIDNext-1); err != nil {
+		slog.Error(err.Error())
+	}
+}
+
+// cycle fetches everything newer than the folder's watermark, forwards
+// it in ascending UID order and advances the watermark. A forward
+// failure stops the cycle at that mail: everything from there on is
+// retried in the next cycle, nothing is sent twice.
+func (d *Daemon) cycle(ctx context.Context, folder string, box Mailbox, uidValidity uint32) error {
+	after, _ := d.store.LastUID(folder)
+	batch, err := box.NewMessages(ctx, after)
+	if err != nil {
+		return err
+	}
+	for _, msg := range batch.Messages {
+		if len(msg.Attachments) == 0 {
+			slog.Info("mail without attachments skipped", "folder", folder, "uid", msg.UID, "subject", msg.Subject)
+		} else {
+			if err := d.forward(ctx, msg); err != nil {
+				slog.Error("could not forward the mail, retrying after the next wait",
+					"folder", folder, "uid", msg.UID, "subject", msg.Subject, "error", err)
+				return fmt.Errorf("%w: %w", errForward, err)
+			}
+			slog.Info("mail forwarded", "folder", folder, "uid", msg.UID, "to", d.opts.Recipient)
+		}
+		if err := d.advance(folder, uidValidity, uint32(msg.UID)); err != nil {
+			slog.Error(err.Error())
+		}
+	}
+	if uint32(batch.Highest) > after {
+		if err := d.advance(folder, uidValidity, uint32(batch.Highest)); err != nil {
+			slog.Error(err.Error())
+		}
+	}
+	return nil
+}
+
+// advance stores the watermark and persists it. A failed save is logged:
+// the in-memory state is already updated, so processing continues — but
+// after a restart the mails since the last successful save are sent
+// again, which is why the daemon refuses to start on an unwritable state
+// path in the first place.
+func (d *Daemon) advance(folder string, uidValidity, uid uint32) error {
+	return d.store.Advance(folder, uidValidity, uid)
+}
+
+// forward converts msg's attachments and sends them to the shared inbox:
+// the original attachments plus every generated .tex file.
+func (d *Daemon) forward(ctx context.Context, msg *fetch.Message) error {
+	slog.Info("processing mail", "folder", msg.Folder, "uid", msg.UID,
+		"sender", msg.Sender, "subject", msg.Subject)
+	files := process.Convert(msg)
+	for i, file := range files {
+		files[i].Content = process.Touchup(file.Name, file.Content)
+	}
+
+	attachments := make([]forward.Attachment, 0, len(msg.Attachments)+len(files))
+	for i, att := range msg.Attachments {
+		name := att.Filename
+		if name == "" {
+			// An unnamed attachment still gets carried over, with a
+			// neutral name instead of an empty one.
+			name = fmt.Sprintf("anhang-%d", i+1)
+		}
+		attachments = append(attachments, forward.Attachment{Name: name, Content: att.Content})
+	}
+	for _, file := range files {
+		attachments = append(attachments, forward.Attachment{Name: file.Name, Content: file.Content})
+	}
+
+	return d.sender.Send(ctx, &forward.Mail{
+		From:        d.opts.Email,
+		To:          d.opts.Recipient,
+		Subject:     msg.Subject,
+		InReplyTo:   msg.MessageID,
+		References:  references(msg),
+		ReplyTo:     replyTo(msg),
+		Body:        body(msg),
+		Attachments: attachments,
+	})
+}
+
+// references continues the original References chain so mail clients
+// thread the forwarded mail into the original conversation.
+func references(msg *fetch.Message) string {
+	refs := msg.References
+	if msg.MessageID == "" {
+		return refs
+	}
+	if refs != "" {
+		refs += " "
+	}
+	return refs + msg.MessageID
+}
+
+// replyTo prefers the original Reply-To address, falling back to the
+// original sender, so answers reach the right person.
+func replyTo(msg *fetch.Message) string {
+	if msg.ReplyTo != "" {
+		return msg.ReplyTo
+	}
+	return msg.SenderAddress
+}
+
+// body renders the note that accompanies the converted mail.
+func body(msg *fetch.Message) string {
+	date := msg.Date
+	if date == "" {
+		date = "unknown"
+	}
+	return fmt.Sprintf(
+		"The attachments of this mail were automatically converted to LaTeX and are attached in addition.\r\n\r\n"+
+			"Original sender: %s\r\n"+
+			"Original date of receipt: %s\r\n\r\n"+
+			"Automatically created by frisenbrief-bot.\r\n",
+		msg.Sender, date)
+}
+
+// sleepCtx waits for d or until ctx ends.
+func sleepCtx(ctx context.Context, d time.Duration) error {
+	timer := time.NewTimer(d)
+	defer timer.Stop()
+	select {
+	case <-ctx.Done():
+		return ctx.Err()
+	case <-timer.C:
+		return nil
+	}
+}
