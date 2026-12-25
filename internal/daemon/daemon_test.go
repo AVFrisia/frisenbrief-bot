@@ -117,6 +117,24 @@ func newTestDaemon(t *testing.T, opts Options, sender forward.Sender) (*Daemon, 
 	return &Daemon{opts: opts, store: store, sender: sender}, store
 }
 
+// cycleOne runs one cycle over a single message in INBOX and returns the
+// sender and store the cycle ran against: the arrange/act part the skip
+// and target tests share. The watermark starts at 0, the batch ends at
+// the message's UID.
+func cycleOne(t *testing.T, opts Options, msg *fetch.Message) (*fakeSender, *state.Store) {
+	t.Helper()
+	box := &fakeBox{batches: []fetch.Batch{{
+		Messages: []*fetch.Message{msg},
+		Highest:  msg.UID,
+	}}}
+	sender := newFakeSender()
+	d, store := newTestDaemon(t, opts, sender)
+	if err := d.cycle(context.Background(), "INBOX", box, 0); err != nil {
+		t.Fatalf("cycle: %v", err)
+	}
+	return sender, store
+}
+
 // TestCycleForwardsAndAdvances checks the happy path: every mail is
 // forwarded in order and the watermark ends at the highest examined UID,
 // even beyond the last forwarded one.
@@ -151,16 +169,8 @@ func TestCycleForwardsAndAdvances(t *testing.T) {
 func TestCycleAdvancesPastAttachmentless(t *testing.T) {
 	noAttachments := frisenbrief(3)
 	noAttachments.Attachments = nil
-	box := &fakeBox{batches: []fetch.Batch{{
-		Messages: []*fetch.Message{noAttachments},
-		Highest:  3,
-	}}}
-	sender := newFakeSender()
-	d, store := newTestDaemon(t, Options{}, sender)
+	sender, store := cycleOne(t, Options{}, noAttachments)
 
-	if err := d.cycle(context.Background(), "INBOX", box, 0); err != nil {
-		t.Fatalf("cycle: %v", err)
-	}
 	if len(sender.mails) != 0 {
 		t.Errorf("attachment-less mail was forwarded")
 	}
@@ -371,16 +381,8 @@ func TestTargetFromMailRecipients(t *testing.T) {
 func TestCycleSkipsOwnMails(t *testing.T) {
 	own := frisenbrief(3)
 	own.SenderAddress = "bot@avfrisia.de"
-	box := &fakeBox{batches: []fetch.Batch{{
-		Messages: []*fetch.Message{own},
-		Highest:  3,
-	}}}
-	sender := newFakeSender()
-	d, store := newTestDaemon(t, Options{Email: "bot@avfrisia.de"}, sender)
+	sender, store := cycleOne(t, Options{Email: "bot@avfrisia.de"}, own)
 
-	if err := d.cycle(context.Background(), "INBOX", box, 0); err != nil {
-		t.Fatalf("cycle: %v", err)
-	}
 	if len(sender.mails) != 0 {
 		t.Errorf("the bot answered its own mail")
 	}
@@ -405,16 +407,8 @@ func TestCycleSkipsAutomaticMails(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			msg := frisenbrief(3)
 			msg.AutoSubmitted = tt.header
-			box := &fakeBox{batches: []fetch.Batch{{
-				Messages: []*fetch.Message{msg},
-				Highest:  3,
-			}}}
-			sender := newFakeSender()
-			d, store := newTestDaemon(t, Options{}, sender)
+			sender, store := cycleOne(t, Options{}, msg)
 
-			if err := d.cycle(context.Background(), "INBOX", box, 0); err != nil {
-				t.Fatalf("cycle: %v", err)
-			}
 			want := 0
 			if tt.forward {
 				want = 1
@@ -434,16 +428,8 @@ func TestCycleSkipsAutomaticMails(t *testing.T) {
 func TestCycleSkipsWithoutRecipient(t *testing.T) {
 	msg := frisenbrief(3)
 	msg.Recipients = nil
-	box := &fakeBox{batches: []fetch.Batch{{
-		Messages: []*fetch.Message{msg},
-		Highest:  3,
-	}}}
-	sender := newFakeSender()
-	d, store := newTestDaemon(t, Options{}, sender)
+	sender, store := cycleOne(t, Options{}, msg)
 
-	if err := d.cycle(context.Background(), "INBOX", box, 0); err != nil {
-		t.Fatalf("cycle: %v", err)
-	}
 	if len(sender.mails) != 0 {
 		t.Errorf("mail without recipient was forwarded")
 	}
@@ -458,18 +444,13 @@ func TestCycleSkipsWithoutRecipient(t *testing.T) {
 func TestCycleAnswersTheAddressTheSenderUsed(t *testing.T) {
 	msg := frisenbrief(3)
 	msg.Recipients = []string{"gruppe@example.org"}
-	box := &fakeBox{batches: []fetch.Batch{{
-		Messages: []*fetch.Message{msg},
-		Highest:  3,
-	}}}
-	sender := newFakeSender()
-	d, _ := newTestDaemon(t, Options{Email: "bot@example.org"}, sender)
+	sender, _ := cycleOne(t, Options{Email: "bot@example.org"}, msg)
 
-	if err := d.cycle(context.Background(), "INBOX", box, 0); err != nil {
-		t.Fatalf("cycle: %v", err)
+	if len(sender.mails) != 1 {
+		t.Fatalf("forwarded %d mails, want 1", len(sender.mails))
 	}
-	if len(sender.mails) != 1 || sender.mails[0].To != "gruppe@example.org" {
-		t.Errorf("answered %v, want the mail's own recipient", subjects(sender.mails))
+	if to := sender.mails[0].To; to != "gruppe@example.org" {
+		t.Errorf("forwarded to %q, want the mail's own recipient gruppe@example.org", to)
 	}
 }
 
