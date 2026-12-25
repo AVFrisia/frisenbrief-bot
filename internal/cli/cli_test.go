@@ -17,28 +17,32 @@ import (
 // prompted, with any extra flags appended.
 func argsFor(extra ...string) []string {
 	args := []string{"--host", "imap.example.org", "--email", "bot@avfrisia.de",
-		"--passwort", "geheim", "--datum", "01-10-2021"}
+		"--password", "geheim", "--date", "2021-10-01"}
 	return append(args, extra...)
 }
 
-func TestParseDatum(t *testing.T) {
-	d, err := parseDatum("01-10-2021")
+func TestParseDate(t *testing.T) {
+	d, err := parseDate("2021-10-01")
 	if err != nil {
-		t.Fatalf("parseDatum: %v", err)
+		t.Fatalf("parseDate: %v", err)
 	}
 	if d.Month() != 10 || d.Day() != 1 || d.Year() != 2021 {
-		t.Errorf("got %s, want 01-10-2021", d)
+		t.Errorf("got %s, want 2021-10-01", d)
 	}
-	if _, err := parseDatum("2021-10-01"); err == nil {
-		t.Error("ISO order must be rejected")
+	if _, err := parseDate("01-10-2021"); err == nil {
+		t.Error("the DD-MM-YYYY order must be rejected")
 	}
-	if _, err := parseDatum("32-13-2021"); err == nil {
+	if _, err := parseDate("2021-13-32"); err == nil {
 		t.Error("nonsense date must be rejected")
 	}
 }
 
 func TestParsePromptsForMissing(t *testing.T) {
-	in := strings.NewReader("imap.example.org\nbot@avfrisia.de\ngeheim\n01-10-2021\n")
+	// A developer's exported IMAP_PASSWORD must not change what is
+	// prompted: pin the environment for tests that rely on it being
+	// unset.
+	t.Setenv(envPassword, "")
+	in := strings.NewReader("imap.example.org\nbot@avfrisia.de\ngeheim\n2021-10-01\n")
 	opts, err := Parse([]string{}, in, &strings.Builder{})
 	if err != nil {
 		t.Fatalf("Parse: %v", err)
@@ -68,7 +72,7 @@ func TestParseKeepsProvidedFlags(t *testing.T) {
 func TestParsePasswordFromEnvironment(t *testing.T) {
 	t.Setenv(envPassword, "aus-der-umgebung")
 	out := &strings.Builder{}
-	args := []string{"--host", "imap.example.org", "--email", "bot@avfrisia.de", "--datum", "01-10-2021"}
+	args := []string{"--host", "imap.example.org", "--email", "bot@avfrisia.de", "--date", "2021-10-01"}
 	opts, err := Parse(args, strings.NewReader(""), out)
 	if err != nil {
 		t.Fatalf("Parse: %v", err)
@@ -81,18 +85,217 @@ func TestParsePasswordFromEnvironment(t *testing.T) {
 	}
 
 	// An explicit flag wins over the environment.
-	args = append(args, "--passwort", "vom-flag")
+	args = append(args, "--password", "from-flag")
 	opts, err = Parse(args, strings.NewReader(""), out)
 	if err != nil {
 		t.Fatalf("Parse: %v", err)
 	}
-	if opts.Password != "vom-flag" {
+	if opts.Password != "from-flag" {
 		t.Errorf("Password = %q, want the flag to win over the env", opts.Password)
 	}
 }
 
 func TestParseVersion(t *testing.T) {
 	_, err := Parse([]string{"--version"}, strings.NewReader(""), &strings.Builder{})
+	if !errors.Is(err, ErrVersion) {
+		t.Errorf("err = %v, want ErrVersion", err)
+	}
+}
+
+// TestSplit answers the dispatch rules: "run" (or nothing, or a flag)
+// selects the one-off pipeline, "daemon" the service, anything else is
+// rejected instead of being silently ignored.
+func TestSplit(t *testing.T) {
+	tests := []struct {
+		args []string
+		want string
+		rest []string
+	}{
+		{args: nil, want: CommandRun, rest: nil},
+		{args: []string{"--host", "imap.example.org"}, want: CommandRun, rest: []string{"--host", "imap.example.org"}},
+		{args: []string{"run", "--host", "imap.example.org"}, want: CommandRun, rest: []string{"--host", "imap.example.org"}},
+		{args: []string{"daemon", "--host", "imap.example.org"}, want: CommandDaemon, rest: []string{"--host", "imap.example.org"}},
+		{args: []string{"daemon"}, want: CommandDaemon, rest: nil},
+	}
+	for _, tt := range tests {
+		got, rest, err := Split(tt.args)
+		if err != nil {
+			t.Fatalf("Split(%v): %v", tt.args, err)
+		}
+		if got != tt.want {
+			t.Errorf("Split(%v) = %q, want %q", tt.args, got, tt.want)
+		}
+		if strings.Join(rest, " ") != strings.Join(tt.rest, " ") {
+			t.Errorf("Split(%v) rest = %v, want %v", tt.args, rest, tt.rest)
+		}
+	}
+	if _, _, err := Split([]string{"daemn"}); err == nil {
+		t.Error("unknown subcommand was accepted")
+	}
+}
+
+// daemonArgs builds the argument list most ParseDaemon tests start from:
+// everything required is passed, so only defaults and extra flags vary.
+func daemonArgs(extra ...string) []string {
+	args := []string{"--host", "imap.example.org", "--email", "bot@avfrisia.de", "--password", "geheim"}
+	return append(args, extra...)
+}
+
+// TestParseDaemonDefaults checks the flag defaults of the service mode.
+func TestParseDaemonDefaults(t *testing.T) {
+	opts, err := ParseDaemon(daemonArgs(), &strings.Builder{})
+	if err != nil {
+		t.Fatalf("ParseDaemon: %v", err)
+	}
+	if opts.SentTo != defaultSentTo {
+		t.Errorf("SentTo = %q, want default", opts.SentTo)
+	}
+	if opts.Recipient != defaultSentTo {
+		t.Errorf("Recipient = %q, want to default to --sent-to", opts.Recipient)
+	}
+	if len(opts.Folders) != 1 || opts.Folders[0] != "INBOX" {
+		t.Errorf("Folders = %v, want [INBOX]", opts.Folders)
+	}
+	if opts.Interval != 5*time.Minute {
+		t.Errorf("Interval = %s, want 5m", opts.Interval)
+	}
+	if opts.SMTPPort != 587 {
+		t.Errorf("SMTPPort = %d, want 587", opts.SMTPPort)
+	}
+	if opts.StatePath != "frisenbrief-bot.state.json" {
+		t.Errorf("StatePath = %q, want the default file name", opts.StatePath)
+	}
+}
+
+// TestParseDaemonFlags checks that every flag is honored, including the
+// recipient falling back to --sent-to only when unset.
+func TestParseDaemonFlags(t *testing.T) {
+	opts, err := ParseDaemon(daemonArgs(
+		"--recipient", "redaktion@avfrisia.de",
+		"--folders", "INBOX, Frisenbrief ,Archiv,,",
+		"--interval", "90s",
+		"--smtp-port", "465",
+		"--state", "/var/lib/frisenbrief/state.json",
+	), &strings.Builder{})
+	if err != nil {
+		t.Fatalf("ParseDaemon: %v", err)
+	}
+	if opts.Recipient != "redaktion@avfrisia.de" {
+		t.Errorf("Recipient = %q, want the flag value", opts.Recipient)
+	}
+	want := []string{"INBOX", "Frisenbrief", "Archiv"}
+	if strings.Join(opts.Folders, ",") != strings.Join(want, ",") {
+		t.Errorf("Folders = %v, want %v (empties dropped, spaces trimmed)", opts.Folders, want)
+	}
+	if opts.Interval != 90*time.Second {
+		t.Errorf("Interval = %s, want 90s", opts.Interval)
+	}
+	if opts.SMTPPort != 465 {
+		t.Errorf("SMTPPort = %d, want 465", opts.SMTPPort)
+	}
+	if opts.StatePath != "/var/lib/frisenbrief/state.json" {
+		t.Errorf("StatePath = %q, want the flag value", opts.StatePath)
+	}
+}
+
+// TestParseDaemonRejectsMissingValues checks the non-interactive rule: a
+// service must not prompt, it fails loudly instead. The environment is
+// pinned empty so a developer's exported IMAP_* variables cannot mask
+// the missing values.
+func TestParseDaemonRejectsMissingValues(t *testing.T) {
+	t.Setenv(envHost, "")
+	t.Setenv(envEmail, "")
+	t.Setenv(envPassword, "")
+	for _, args := range [][]string{
+		{"--email", "bot@avfrisia.de", "--password", "geheim"},       // no host
+		{"--host", "imap.example.org", "--password", "geheim"},       // no email
+		{"--host", "imap.example.org", "--email", "bot@avfrisia.de"}, // no password
+	} {
+		if _, err := ParseDaemon(args, &strings.Builder{}); err == nil {
+			t.Errorf("ParseDaemon(%v) succeeded without the required values", args)
+		}
+	}
+}
+
+// TestParseDaemonEnvironment checks the env fallbacks: host, email and
+// password all come from the environment file, and an explicit flag wins.
+func TestParseDaemonEnvironment(t *testing.T) {
+	t.Setenv(envHost, "imap.example.org")
+	t.Setenv(envEmail, "bot@avfrisia.de")
+	t.Setenv(envPassword, "aus-der-umgebung")
+
+	opts, err := ParseDaemon(nil, &strings.Builder{})
+	if err != nil {
+		t.Fatalf("ParseDaemon: %v", err)
+	}
+	if opts.Host != "imap.example.org" || opts.Email != "bot@avfrisia.de" || opts.Password != "aus-der-umgebung" {
+		t.Errorf("env values not used: %+v", opts)
+	}
+
+	// Flags win over the environment.
+	opts, err = ParseDaemon(daemonArgs("--host", "flag.example.org"), &strings.Builder{})
+	if err != nil {
+		t.Fatalf("ParseDaemon: %v", err)
+	}
+	if opts.Host != "flag.example.org" {
+		t.Errorf("Host = %q, want the flag to win over the env", opts.Host)
+	}
+}
+
+// TestParseDaemonRejectsBadSMTPPort checks the port sanity check: a
+// nonsense port must fail at parse time, not at the first dial.
+func TestParseDaemonRejectsBadSMTPPort(t *testing.T) {
+	for _, port := range []string{"0", "-1", "70000"} {
+		if _, err := ParseDaemon(daemonArgs("--smtp-port", port), &strings.Builder{}); err == nil {
+			t.Errorf("--smtp-port %s was accepted", port)
+		}
+	}
+}
+
+// TestParseDaemonRejectsVerbose guards the removal: the daemon logs on
+// Info by default, so --verbose was a silent no-op and is gone.
+func TestParseDaemonRejectsVerbose(t *testing.T) {
+	if _, err := ParseDaemon(daemonArgs("--verbose"), &strings.Builder{}); err == nil {
+		t.Error("--verbose was accepted by the daemon")
+	}
+}
+
+// TestParseDaemonPasswordFromEnvironment mirrors the one-off rule: the
+// environment fills the password, an explicit flag wins.
+func TestParseDaemonPasswordFromEnvironment(t *testing.T) {
+	t.Setenv(envPassword, "aus-der-umgebung")
+	opts, err := ParseDaemon(
+		[]string{"--host", "imap.example.org", "--email", "bot@avfrisia.de"},
+		&strings.Builder{})
+	if err != nil {
+		t.Fatalf("ParseDaemon: %v", err)
+	}
+	if opts.Password != "aus-der-umgebung" {
+		t.Errorf("Password = %q, want the env value", opts.Password)
+	}
+	opts, err = ParseDaemon(daemonArgs(), &strings.Builder{})
+	if err != nil {
+		t.Fatalf("ParseDaemon: %v", err)
+	}
+	if opts.Password != "geheim" {
+		t.Errorf("Password = %q, want the flag to win over the env", opts.Password)
+	}
+}
+
+// TestParseDaemonIntervalValidation rejects a zero or negative interval:
+// without IDLE push the daemon would otherwise never look again.
+func TestParseDaemonIntervalValidation(t *testing.T) {
+	if _, err := ParseDaemon(daemonArgs("--interval", "0"), &strings.Builder{}); err == nil {
+		t.Error("zero interval was accepted")
+	}
+	if _, err := ParseDaemon(daemonArgs("--interval", "-5m"), &strings.Builder{}); err == nil {
+		t.Error("negative interval was accepted")
+	}
+}
+
+// TestParseDaemonVersion keeps --version working per subcommand.
+func TestParseDaemonVersion(t *testing.T) {
+	_, err := ParseDaemon([]string{"--version"}, &strings.Builder{})
 	if !errors.Is(err, ErrVersion) {
 		t.Errorf("err = %v, want ErrVersion", err)
 	}
@@ -207,7 +410,7 @@ func TestParseHidesPasswordOnTerminal(t *testing.T) {
 	}
 
 	write("imap.example.org\n")
-	readUntil("E-Mail: ")
+	readUntil("Email: ")
 	write("bot@avfrisia.de\n")
 	readUntil("Password: ")
 
@@ -226,8 +429,8 @@ func TestParseHidesPasswordOnTerminal(t *testing.T) {
 	}
 
 	write("geheim\n")
-	readUntil("Ab Datum")
-	write("01-10-2021\n")
+	readUntil("Since date")
+	write("2021-10-01\n")
 
 	select {
 	case r := <-res:

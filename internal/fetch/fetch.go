@@ -62,11 +62,20 @@ type Attachment struct {
 
 // Message is a parsed email with its attachments.
 type Message struct {
-	UID         imap.UID
-	Folder      string
-	Subject     string
-	Sender      string
-	Recipient   string
+	UID     imap.UID
+	Folder  string
+	Subject string
+	Sender  string
+	// SenderAddress is the bare address of the first From entry, without
+	// the display name.
+	SenderAddress string
+	Recipient     string
+	// MessageID, ReplyTo, References and Date carry the header fields the
+	// forward needs to thread its mail into the original conversation.
+	MessageID   string
+	ReplyTo     string // bare address of the first Reply-To entry
+	References  string // original References header, verbatim
+	Date        string // raw Date header, empty when missing
 	Attachments []Attachment
 }
 
@@ -96,9 +105,9 @@ type Options struct {
 // Individual messages that cannot be read are logged and skipped; an
 // error is only returned when the session itself fails.
 func Stream(ctx context.Context, opts Options, out chan<- *Message) (int, error) {
-	client, err := dial(opts.Host, opts.Debug)
+	client, err := dial(opts.Host, opts.Debug, nil)
 	if err != nil {
-		return 0, fmt.Errorf("Verbindung zu %s fehlgeschlagen: %w", opts.Host, err)
+		return 0, fmt.Errorf("connecting to %s failed: %w", opts.Host, err)
 	}
 	defer func() {
 		// LOGOUT is polite towards the server; the connection is closed
@@ -108,16 +117,16 @@ func Stream(ctx context.Context, opts Options, out chan<- *Message) (int, error)
 	}()
 
 	if err := client.Login(opts.Email, opts.Password).Wait(); err != nil {
-		return 0, fmt.Errorf("Anmeldung als %s fehlgeschlagen: %w", opts.Email, err)
+		return 0, fmt.Errorf("login as %s failed: %w", opts.Email, err)
 	}
 
 	folders := listFolders(client, opts)
 	if len(folders) == 0 {
-		return 0, errors.New("keine durchsuchbaren Ordner gefunden")
+		return 0, errors.New("no searchable folders found")
 	}
-	ui.Setf("Durchsuche %d Ordner …", len(folders))
+	ui.Setf("Searching %d folders …", len(folders))
 	if opts.All {
-		slog.Debug("Filter deaktiviert: alle E-Mails werden verarbeitet")
+		slog.Debug("filter disabled: every mail is processed")
 	}
 
 	// The filter compares lowercased strings: parseEnvelope lowercases
@@ -132,10 +141,10 @@ func Stream(ctx context.Context, opts Options, out chan<- *Message) (int, error)
 		}
 		selected, err := client.Select(folder, nil).Wait()
 		if err != nil {
-			slog.Warn("Ordner konnte nicht geöffnet werden", "ordner", folder, "fehler", err)
+			slog.Warn("could not open folder", "folder", folder, "error", err)
 			continue
 		}
-		slog.Debug("Ordner geöffnet", "ordner", folder, "nachrichten", selected.NumMessages)
+		slog.Debug("folder opened", "folder", folder, "messages", selected.NumMessages)
 		if selected.NumMessages == 0 {
 			continue
 		}
@@ -145,13 +154,13 @@ func Stream(ctx context.Context, opts Options, out chan<- *Message) (int, error)
 		if opts.All {
 			// Without the filter, a header pass would be wasted work:
 			// download every message directly by sequence range.
-			slog.Info("Alle E-Mails werden verarbeitet", "ordner", folder, "anzahl", selected.NumMessages)
+			slog.Info("processing every mail", "folder", folder, "count", selected.NumMessages)
 			matched += int(selected.NumMessages)
 			total = int(selected.NumMessages)
 			sets = seqBatches(selected.NumMessages)
 		} else {
-			ui.Setf("Prüfe E-Mails in %s …", folder)
-			envelopes, err := fetchEnvelopes(ctx, client, folder, selected.NumMessages)
+			ui.Setf("Checking mails in %s …", folder)
+			envelopes, err := fetchEnvelopes(ctx, client, folder, seqBatches(selected.NumMessages))
 			if err != nil {
 				return delivered, err
 			}
@@ -160,15 +169,15 @@ func Stream(ctx context.Context, opts Options, out chan<- *Message) (int, error)
 				if ok, reason := env.matches(sentTo, opts.Since); ok {
 					uids = append(uids, env.uid)
 				} else {
-					slog.Debug("E-Mail verworfen", "ordner", folder, "uid", env.uid,
-						"grund", reason, "an", env.to, "betreff", env.subject,
-						"datum", env.date)
+					slog.Debug("mail discarded", "folder", folder, "uid", env.uid,
+						"reason", reason, "to", env.to, "subject", env.subject,
+						"date", env.date)
 				}
 			}
 			if len(uids) == 0 {
 				continue
 			}
-			slog.Info("Passende E-Mails gefunden", "ordner", folder, "anzahl", len(uids))
+			slog.Info("matching mails found", "folder", folder, "count", len(uids))
 			matched += len(uids)
 			total = len(uids)
 			sets = uidBatches(uids)
@@ -184,11 +193,11 @@ func Stream(ctx context.Context, opts Options, out chan<- *Message) (int, error)
 	if delivered == 0 {
 		switch {
 		case matched == 0 && opts.All:
-			slog.Warn("Auch ohne Filter wurden keine E-Mails gefunden – die durchsuchten Ordner sind leer.")
+			slog.Warn("even without the filter no mails were found – the searched folders are empty.")
 		case matched == 0:
-			slog.Warn("Keine E-Mails gefunden. Prüfe --sent-to und --datum; mit --debug siehst du, warum jede E-Mail verworfen wurde, und mit --all werden alle E-Mails verarbeitet.")
+			slog.Warn("no mails found. Check --sent-to and --date; --debug shows why every mail was discarded, and --all processes every mail.")
 		default:
-			slog.Warn("Gefundene E-Mails enthielten keine Anhänge.")
+			slog.Warn("the found mails contained no attachments.")
 		}
 	}
 	return delivered, nil
@@ -196,12 +205,13 @@ func Stream(ctx context.Context, opts Options, out chan<- *Message) (int, error)
 
 // dial connects with implicit TLS and adds the default port if needed.
 // With debug set, the raw IMAP traffic is logged to the console writer,
-// with the LOGIN arguments masked.
-func dial(host string, debug bool) (*imapclient.Client, error) {
+// with the LOGIN arguments masked. unilateral receives unsolicited
+// server data; nil disables the callbacks.
+func dial(host string, debug bool, unilateral *imapclient.UnilateralDataHandler) (*imapclient.Client, error) {
 	if _, _, err := net.SplitHostPort(host); err != nil {
 		host = net.JoinHostPort(host, imapPort)
 	}
-	options := &imapclient.Options{}
+	options := &imapclient.Options{UnilateralDataHandler: unilateral}
 	if debug {
 		options.DebugWriter = &maskingWriter{w: ui.Writer()}
 	}
@@ -220,13 +230,13 @@ func listFolders(client *imapclient.Client, opts Options) []string {
 	list := client.List("", "*", nil)
 	for data := list.Next(); data != nil; data = list.Next() {
 		if slices.Contains(data.Attrs, imap.MailboxAttrNoSelect) {
-			slog.Debug("Ordner übersprungen, kann nicht geöffnet werden", "ordner", data.Mailbox)
+			slog.Debug("folder skipped, cannot be opened", "folder", data.Mailbox)
 			continue
 		}
 		folders = append(folders, data.Mailbox)
 	}
-	slog.Info("Verbunden", "ordner", len(folders))
-	slog.Debug("Ordnerliste", "ordner", strings.Join(folders, ", "))
+	slog.Info("connected", "folders", len(folders))
+	slog.Debug("folder list", "folders", strings.Join(folders, ", "))
 	return folders
 }
 
@@ -245,22 +255,22 @@ type envelope struct {
 // recipient headers and the caller lowercases sentTo once up front.
 func (e envelope) matches(sentTo string, since time.Time) (bool, string) {
 	if !strings.Contains(e.to, sentTo) {
-		return false, "Empfänger passt nicht zum Filter"
+		return false, "recipient does not match the filter"
 	}
 	switch {
 	case e.date.IsZero():
-		return false, "Datum fehlt oder ist unlesbar"
+		return false, "date missing or unparsable"
 	case e.date.Before(since):
-		return false, "Datum liegt vor dem Stichtag"
+		return false, "date is before the cutoff"
 	}
 	return true, ""
 }
 
-// fetchEnvelopes fetches the filter headers of every message in the
-// currently selected folder.
-func fetchEnvelopes(ctx context.Context, client *imapclient.Client, folder string, total uint32) ([]envelope, error) {
+// fetchEnvelopes fetches the filter headers of the messages described by
+// sets from the currently selected folder.
+func fetchEnvelopes(ctx context.Context, client *imapclient.Client, folder string, sets []imap.NumSet) ([]envelope, error) {
 	var envelopes []envelope
-	for _, set := range seqBatches(total) {
+	for _, set := range sets {
 		if err := ctx.Err(); err != nil {
 			return nil, err
 		}
@@ -277,7 +287,7 @@ func fetchEnvelopes(ctx context.Context, client *imapclient.Client, folder strin
 			return nil, err
 		}
 		if err := fetchCmd.Close(); err != nil {
-			slog.Warn("Abruf im Ordner unvollständig", "ordner", folder, "fehler", err)
+			slog.Warn("fetch incomplete in folder", "folder", folder, "error", err)
 		}
 	}
 	return envelopes, nil
@@ -289,22 +299,22 @@ func collectEnvelopes(fetchCmd *imapclient.FetchCommand, folder string, envelope
 	for item := fetchCmd.Next(); item != nil; item = fetchCmd.Next() {
 		buffer, err := item.Collect()
 		if err != nil {
-			slog.Warn("E-Mail konnte nicht heruntergeladen werden", "ordner", folder, "uid", item.SeqNum, "fehler", err)
+			slog.Warn("could not download mail", "folder", folder, "uid", item.SeqNum, "error", err)
 			continue
 		}
 		if len(buffer.BodySection) == 0 {
-			slog.Warn("Server hat keine Header geliefert", "ordner", folder, "uid", buffer.UID)
+			slog.Warn("the server delivered no headers", "folder", folder, "uid", buffer.UID)
 			continue
 		}
 
 		env, err := parseEnvelope(buffer.UID, buffer.BodySection[0].Bytes)
 		if err != nil {
-			slog.Warn("Header konnten nicht gelesen werden", "ordner", folder, "uid", buffer.UID, "fehler", err)
+			slog.Warn("could not read the headers", "folder", folder, "uid", buffer.UID, "error", err)
 			continue
 		}
-		slog.Debug("E-Mail geprüft", "ordner", folder, "uid", env.uid,
-			"absender", env.from, "an", env.to, "betreff", env.subject,
-			"datum", env.date)
+		slog.Debug("mail checked", "folder", folder, "uid", env.uid,
+			"sender", env.from, "to", env.to, "subject", env.subject,
+			"date", env.date)
 		*envelopes = append(*envelopes, env)
 	}
 	return nil
@@ -314,7 +324,7 @@ func collectEnvelopes(fetchCmd *imapclient.FetchCommand, folder string, envelope
 func parseEnvelope(uid imap.UID, raw []byte) (envelope, error) {
 	reader, err := mail.CreateReader(bytes.NewReader(raw))
 	if err != nil {
-		return envelope{}, fmt.Errorf("Header block konnte nicht geparst werden: %w", err)
+		return envelope{}, fmt.Errorf("could not parse the header block: %w", err)
 	}
 
 	env := envelope{uid: uid}
@@ -367,7 +377,7 @@ func seqBatches(total uint32) []imap.NumSet {
 func streamFolder(ctx context.Context, client *imapclient.Client, folder string, sets []imap.NumSet, total int, out chan<- *Message) (int, error) {
 	delivered := 0
 	processed := 0
-	ui.Setf("Lade E-Mails aus %s (%d/%d) …", folder, processed, total)
+	ui.Setf("Loading mails from %s (%d/%d) …", folder, processed, total)
 	for _, set := range sets {
 		if err := ctx.Err(); err != nil {
 			return delivered, err
@@ -380,13 +390,13 @@ func streamFolder(ctx context.Context, client *imapclient.Client, folder string,
 		for item := fetchCmd.Next(); item != nil; item = fetchCmd.Next() {
 			buffer, err := item.Collect()
 			processed++
-			ui.Setf("Lade E-Mails aus %s (%d/%d) …", folder, processed, total)
+			ui.Setf("Loading mails from %s (%d/%d) …", folder, processed, total)
 			if err != nil {
-				slog.Warn("E-Mail konnte nicht heruntergeladen werden", "ordner", folder, "uid", item.SeqNum, "fehler", err)
+				slog.Warn("could not download mail", "folder", folder, "uid", item.SeqNum, "error", err)
 				continue
 			}
 			if len(buffer.BodySection) == 0 {
-				slog.Warn("Server hat keinen Nachrichteninhalt geliefert", "ordner", folder, "uid", buffer.UID)
+				slog.Warn("the server delivered no message content", "folder", folder, "uid", buffer.UID)
 				continue
 			}
 
@@ -396,7 +406,7 @@ func streamFolder(ctx context.Context, client *imapclient.Client, folder string,
 			case ctx.Err() != nil:
 				return delivered, ctx.Err()
 			default:
-				slog.Warn("E-Mail konnte nicht gelesen werden", "ordner", folder, "uid", buffer.UID, "fehler", err)
+				slog.Warn("could not read mail", "folder", folder, "uid", buffer.UID, "error", err)
 				continue
 			}
 			msg.UID = buffer.UID
@@ -410,11 +420,11 @@ func streamFolder(ctx context.Context, client *imapclient.Client, folder string,
 					return delivered, ctx.Err()
 				}
 			} else {
-				slog.Debug("E-Mail ohne Anhänge übersprungen", "ordner", folder, "uid", msg.UID, "betreff", msg.Subject)
+				slog.Debug("mail without attachments skipped", "folder", folder, "uid", msg.UID, "subject", msg.Subject)
 			}
 		}
 		if err := fetchCmd.Close(); err != nil {
-			slog.Warn("Abruf im Ordner unvollständig", "ordner", folder, "fehler", err)
+			slog.Warn("fetch incomplete in folder", "folder", folder, "error", err)
 		}
 	}
 	return delivered, nil
@@ -439,7 +449,7 @@ func headerFilename(h message.Header) string {
 func parseMessage(raw []byte) (*Message, error) {
 	reader, err := mail.CreateReader(bytes.NewReader(raw))
 	if err != nil {
-		return nil, fmt.Errorf("Nachricht konnte nicht geparst werden: %w", err)
+		return nil, fmt.Errorf("could not parse the message: %w", err)
 	}
 
 	msg := &Message{Subject: noSubject}
@@ -448,6 +458,7 @@ func parseMessage(raw []byte) (*Message, error) {
 		if msg.Sender == "" {
 			msg.Sender = from[0].Address
 		}
+		msg.SenderAddress = from[0].Address
 	}
 	if to, err := reader.Header.AddressList("To"); err == nil && len(to) > 0 {
 		msg.Recipient = to[0].Address
@@ -455,13 +466,19 @@ func parseMessage(raw []byte) (*Message, error) {
 	if subject, err := reader.Header.Text("Subject"); err == nil && strings.TrimSpace(subject) != "" {
 		msg.Subject = subject
 	}
+	msg.MessageID = strings.TrimSpace(reader.Header.Get("Message-Id"))
+	if replyTo, err := reader.Header.AddressList("Reply-To"); err == nil && len(replyTo) > 0 {
+		msg.ReplyTo = replyTo[0].Address
+	}
+	msg.References = strings.TrimSpace(reader.Header.Get("References"))
+	msg.Date = reader.Header.Get("Date")
 
 	for {
 		part, err := reader.NextPart()
 		if err == io.EOF {
 			break
 		} else if err != nil {
-			return nil, fmt.Errorf("Nachrichtenteil konnte nicht gelesen werden: %w", err)
+			return nil, fmt.Errorf("could not read the message part: %w", err)
 		}
 
 		var filename string
@@ -479,7 +496,7 @@ func parseMessage(raw []byte) (*Message, error) {
 
 		content, err := io.ReadAll(part.Body)
 		if err != nil {
-			return nil, fmt.Errorf("Anhang %q konnte nicht gelesen werden: %w", filename, err)
+			return nil, fmt.Errorf("could not read attachment %q: %w", filename, err)
 		}
 		msg.Attachments = append(msg.Attachments, Attachment{Filename: filename, Content: content})
 	}

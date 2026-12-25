@@ -54,7 +54,7 @@ func Setf(format string, args ...any) {
 }
 
 // Add counts n finished work items; the running total is appended to the
-// status line as "n fertig".
+// status line as "n done".
 func Add(n int) {
 	if s := current.Load(); s != nil {
 		s.Add(n)
@@ -85,7 +85,7 @@ type Spinner struct {
 	stopped  bool // Stop was called
 	frame    int  // animation frame, advanced by the ticker
 	activity string
-	done     int           // finished work items, shown as "n fertig"
+	done     int           // finished work items, shown as "n done"
 	idle     chan struct{} // closed by Stop to end the render loop
 	exited   chan struct{} // closed by the render loop when it returns
 }
@@ -130,7 +130,7 @@ func (s *Spinner) Setf(format string, args ...any) {
 	s.render()
 }
 
-// Add counts n finished items, shown as "· n fertig" on the status line.
+// Add counts n finished items, shown as "· n done" on the status line.
 func (s *Spinner) Add(n int) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -203,7 +203,7 @@ func (s *Spinner) status() string {
 	b.WriteByte(' ')
 	b.WriteString(truncate(s.activity, s.width-4))
 	if s.done > 0 {
-		fmt.Fprintf(&b, " · %d fertig", s.done)
+		fmt.Fprintf(&b, " · %d done", s.done)
 	}
 	return b.String()
 }

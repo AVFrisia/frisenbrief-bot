@@ -105,10 +105,55 @@ func TestEmailSkipsImages(t *testing.T) {
 		t.Errorf("got %v, want no tex files", files)
 	}
 	log := logs.String()
-	if strings.Contains(log, "Konvertierung fehlgeschlagen") {
+	if strings.Contains(log, "conversion failed") {
 		t.Errorf("image was logged as a conversion failure:\n%s", log)
 	}
-	if !strings.Contains(log, "Bild übersprungen") {
+	if !strings.Contains(log, "image skipped") {
 		t.Errorf("image skip was not logged:\n%s", log)
+	}
+}
+
+// TestConvert checks the in-memory core the daemon runs on: the same
+// conversion rules as Email, but nothing touches the disk.
+func TestConvert(t *testing.T) {
+	msg := &fetch.Message{
+		Subject: "Wattbericht",
+		Sender:  "Erika Musterfrau",
+		Attachments: []fetch.Attachment{
+			{Filename: "notizen.txt", Content: []byte("Hällö mit Ümläuten & 100% schön")},
+			{Filename: "foto.jpg", Content: []byte("kein echtes jpeg")},
+			{Filename: "fertig.tex", Content: []byte("\\section{Fertig}")},
+		},
+	}
+	files := Convert(msg)
+	if len(files) != 2 {
+		t.Fatalf("got %d files (%v), want 2 (image skipped)", len(files), files)
+	}
+	if files[0].Name != "notizen.tex" || files[1].Name != "fertig.tex" {
+		t.Errorf("names = %q, %q, want notizen.tex, fertig.tex", files[0].Name, files[1].Name)
+	}
+	if !bytes.HasPrefix(files[0].Content, []byte("% Von: Erika Musterfrau\r\n% Betreff: Wattbericht\r\n")) {
+		t.Errorf("metadata header missing: %q", files[0].Content[:60])
+	}
+	if !strings.Contains(string(files[0].Content), `H\"all\"o`) {
+		t.Errorf("txt was not escaped: %q", files[0].Content)
+	}
+	if string(files[1].Content) != "% Von: Erika Musterfrau\r\n% Betreff: Wattbericht\r\n\\section{Fertig}" {
+		t.Errorf(".tex passthrough broken: %q", files[1].Content)
+	}
+}
+
+// TestTouchupReturnsContent checks the temp-file round trip: whatever
+// latexindent does, the content that comes back is usable and complete.
+func TestTouchupReturnsContent(t *testing.T) {
+	latex := []byte("% Von: Erika\r\n\\section{Fertig}\r\n")
+	got := Touchup("notizen.tex", latex)
+	if len(got) == 0 {
+		t.Error("Touchup returned empty content")
+	}
+	// Without latexindent the input is returned unchanged; with it, at
+	// least the first comment line must survive the formatting pass.
+	if !bytes.HasPrefix(got, []byte("% Von: Erika")) {
+		t.Errorf("metadata comment did not survive: %q", got)
 	}
 }
