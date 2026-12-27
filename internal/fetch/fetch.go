@@ -108,36 +108,23 @@ type envelope struct {
 	date    time.Time // zero if missing or unparsable
 }
 
-// fetchEnvelopes fetches the filter headers of the messages described by
-// sets from the currently selected folder.
-func fetchEnvelopes(ctx context.Context, client *imapclient.Client, folder string, sets []imap.NumSet) ([]envelope, error) {
-	var envelopes []envelope
-	for _, set := range sets {
-		if err := ctx.Err(); err != nil {
-			return nil, err
-		}
-
-		fetchCmd := client.Fetch(set, &imap.FetchOptions{
-			UID: true,
-			BodySection: []*imap.FetchItemBodySection{{
-				Specifier:    imap.PartSpecifierHeader,
-				HeaderFields: headerFields,
-				Peek:         true,
-			}},
-		})
-		if err := collectEnvelopes(fetchCmd, folder, &envelopes); err != nil {
-			return nil, err
-		}
-		if err := fetchCmd.Close(); err != nil {
-			slog.Warn("fetch incomplete in folder", "folder", folder, "error", err)
-		}
+// startFetch begins a UID FETCH of one set and returns the command. It
+// fails fast when ctx is already done, before touching the network.
+func startFetch(ctx context.Context, client *imapclient.Client, set imap.NumSet, bodySection []*imap.FetchItemBodySection) (*imapclient.FetchCommand, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
 	}
-	return envelopes, nil
+	return client.Fetch(set, &imap.FetchOptions{
+		UID:         true,
+		BodySection: bodySection,
+	}), nil
 }
 
-// collectEnvelopes consumes a FETCH command and appends the parsed
-// envelopes. Errors on individual messages are logged and skipped.
-func collectEnvelopes(fetchCmd *imapclient.FetchCommand, folder string, envelopes *[]envelope) error {
+// forEachMessage walks one FETCH command item by item. Messages that
+// fail to download or arrive without a body section are logged and
+// skipped; fn handles the rest and aborts the walk by returning an
+// error.
+func forEachMessage(fetchCmd *imapclient.FetchCommand, folder, emptyBodyMsg string, fn func(buffer *imapclient.FetchMessageBuffer) error) error {
 	for item := fetchCmd.Next(); item != nil; item = fetchCmd.Next() {
 		buffer, err := item.Collect()
 		if err != nil {
@@ -145,21 +132,49 @@ func collectEnvelopes(fetchCmd *imapclient.FetchCommand, folder string, envelope
 			continue
 		}
 		if len(buffer.BodySection) == 0 {
-			slog.Warn("the server delivered no headers", "folder", folder, "uid", buffer.UID)
+			slog.Warn(emptyBodyMsg, "folder", folder, "uid", buffer.UID)
 			continue
 		}
-
-		env, err := parseEnvelope(buffer.UID, buffer.BodySection[0].Bytes)
-		if err != nil {
-			slog.Warn("could not read the headers", "folder", folder, "uid", buffer.UID, "error", err)
-			continue
+		if err := fn(buffer); err != nil {
+			return err
 		}
-		slog.Debug("mail checked", "folder", folder, "uid", env.uid,
-			"sender", env.from, "to", env.to, "subject", env.subject,
-			"date", env.date)
-		*envelopes = append(*envelopes, env)
 	}
 	return nil
+}
+
+// fetchEnvelopes fetches the filter headers of the messages described by
+// sets from the currently selected folder.
+func fetchEnvelopes(ctx context.Context, client *imapclient.Client, folder string, sets []imap.NumSet) ([]envelope, error) {
+	var envelopes []envelope
+	for _, set := range sets {
+		fetchCmd, err := startFetch(ctx, client, set, []*imap.FetchItemBodySection{{
+			Specifier:    imap.PartSpecifierHeader,
+			HeaderFields: headerFields,
+			Peek:         true,
+		}})
+		if err != nil {
+			return nil, err
+		}
+		err = forEachMessage(fetchCmd, folder, "the server delivered no headers", func(buffer *imapclient.FetchMessageBuffer) error {
+			env, err := parseEnvelope(buffer.UID, buffer.BodySection[0].Bytes)
+			if err != nil {
+				slog.Warn("could not read the headers", "folder", folder, "uid", buffer.UID, "error", err)
+				return nil
+			}
+			slog.Debug("mail checked", "folder", folder, "uid", env.uid,
+				"sender", env.from, "to", env.to, "subject", env.subject,
+				"date", env.date)
+			envelopes = append(envelopes, env)
+			return nil
+		})
+		if err != nil {
+			return nil, err
+		}
+		if err := fetchCmd.Close(); err != nil {
+			slog.Warn("fetch incomplete in folder", "folder", folder, "error", err)
+		}
+	}
+	return envelopes, nil
 }
 
 // parseEnvelope extracts the filter-relevant fields from raw header bytes.

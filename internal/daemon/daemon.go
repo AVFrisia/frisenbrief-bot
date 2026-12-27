@@ -171,7 +171,7 @@ func (d *Daemon) watch(ctx context.Context, folder string) error {
 			}
 			slog.Warn("connection lost, retrying", "folder", folder, "error", err, "wait", delay)
 		}
-		if err := sleepCtx(ctx, delay); err != nil {
+		if err := fetch.SleepCtx(ctx, delay); err != nil {
 			return err
 		}
 		delay = min(delay*2, maxReconnectDelay)
@@ -368,16 +368,4 @@ func body(msg *fetch.Message) string {
 			"Original date of receipt: %s\r\n\r\n"+
 			"Automatically created by frisenbrief-bot.\r\n",
 		msg.Sender, date)
-}
-
-// sleepCtx waits for d or until ctx ends.
-func sleepCtx(ctx context.Context, d time.Duration) error {
-	timer := time.NewTimer(d)
-	defer timer.Stop()
-	select {
-	case <-ctx.Done():
-		return ctx.Err()
-	case <-timer.C:
-		return nil
-	}
 }

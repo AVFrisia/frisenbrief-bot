@@ -170,7 +170,7 @@ func (s *Session) IdleWait(ctx context.Context, interval time.Duration) error {
 		// Without IDLE the daemon only learns about new mail at the next
 		// tick. A one-off failure is harmless: the next wait tries again.
 		slog.Debug("IDLE unavailable, waiting until the next poll interval", "error", err)
-		return sleepCtx(ctx, interval)
+		return SleepCtx(ctx, interval)
 	}
 	timer := time.NewTimer(interval)
 	defer timer.Stop()
@@ -205,37 +205,27 @@ func (s *Session) stopIdle(idle *imapclient.IdleCommand) {
 func fetchFull(ctx context.Context, client *imapclient.Client, folder string, sets []imap.NumSet) ([]*Message, error) {
 	var messages []*Message
 	for _, set := range sets {
-		if err := ctx.Err(); err != nil {
+		fetchCmd, err := startFetch(ctx, client, set, []*imap.FetchItemBodySection{{Peek: true}})
+		if err != nil {
 			return nil, err
 		}
-
-		fetchCmd := client.Fetch(set, &imap.FetchOptions{
-			UID:         true,
-			BodySection: []*imap.FetchItemBodySection{{Peek: true}},
-		})
-		for item := fetchCmd.Next(); item != nil; item = fetchCmd.Next() {
-			buffer, err := item.Collect()
-			if err != nil {
-				slog.Warn("could not download mail", "folder", folder, "uid", item.SeqNum, "error", err)
-				continue
-			}
-			if len(buffer.BodySection) == 0 {
-				slog.Warn("the server delivered no message content", "folder", folder, "uid", buffer.UID)
-				continue
-			}
-
+		err = forEachMessage(fetchCmd, folder, "the server delivered no message content", func(buffer *imapclient.FetchMessageBuffer) error {
 			msg, err := parseMessage(buffer.BodySection[0].Bytes)
 			switch {
 			case err == nil:
 			case ctx.Err() != nil:
-				return nil, ctx.Err()
+				return ctx.Err()
 			default:
 				slog.Warn("could not read mail", "folder", folder, "uid", buffer.UID, "error", err)
-				continue
+				return nil
 			}
 			msg.UID = buffer.UID
 			msg.Folder = folder
 			messages = append(messages, msg)
+			return nil
+		})
+		if err != nil {
+			return nil, err
 		}
 		if err := fetchCmd.Close(); err != nil {
 			slog.Warn("fetch incomplete in folder", "folder", folder, "error", err)
@@ -247,8 +237,8 @@ func fetchFull(ctx context.Context, client *imapclient.Client, folder string, se
 	return messages, nil
 }
 
-// sleepCtx waits for d or until ctx ends.
-func sleepCtx(ctx context.Context, d time.Duration) error {
+// SleepCtx waits for d or until ctx ends.
+func SleepCtx(ctx context.Context, d time.Duration) error {
 	timer := time.NewTimer(d)
 	defer timer.Stop()
 	select {
