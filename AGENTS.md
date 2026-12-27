@@ -4,19 +4,25 @@ Notes for AI coding agents working on this repository.
 
 ## Project
 
-Frisenbrief-Bot watches IMAP folders and converts the attachments of every new mail to LaTeX, then answers the mail with the originals plus the converted files. It has a single mode: the daemon (`internal/daemon` watches the configured folders with one persistent IMAP connection each (`internal/fetch` session: incremental UID fetch + IMAP IDLE with poll fallback), converts in memory via `process.Convert`, and answers every new mail via `internal/forward` (SMTP, same host and credentials as IMAP). Without `--recipient` each mail is answered on the address its own recipient headers name (To first, then Cc, Resent-To, Delivered-To, X-Original-To — `fetch.Message.Recipients`, built in that order), so a bot on a group inbox answers exactly the group inbox the sender used; `--recipient` forces one fixed target. `--sent-to` is an optional recipient filter, empty by default (every mail is processed).
+Frisenbrief-Bot watches IMAP folders and converts the attachments of every new mail to LaTeX, then answers the mail with the originals plus the converted files. It has a single mode: the daemon
+(`internal/daemon` watches the configured folders with one persistent IMAP connection each (`internal/fetch` session: incremental UID fetch + IMAP IDLE with poll fallback), converts in memory via `process.Convert`, and answers every new mail via `internal/forward` (SMTP, same host and credentials as IMAP).
+Without `--recipient` each mail is answered on the address its own recipient headers name (To first, then Cc, Resent-To, Delivered-To, X-Original-To — `fetch.Message.Recipients`, assembled in that order), so a bot on a group inbox answers exactly the group inbox the sender used; `--recipient` forces one fixed target.
+`--sent-to` is an optional recipient filter, empty by default (every mail is processed).
 Progress lives in `internal/state` (per-folder UIDVALIDITY + last-seen UID, JSON, atomic save). A bare invocation runs the daemon too: `cli.Split` (dispatched in `cmd/frisenbrief-bot/main.go`) treats missing first argument and flags as the daemon call.
 
 ## Commands
 
-- Run: `go run ./cmd/frisenbrief-bot` (bare invocation is the daemon) or `go run ./cmd/frisenbrief-bot daemon --host … --email …`. The daemon takes host, email and password from `IMAP_HOST`, `IMAP_EMAIL` and `IMAP_PASSWORD` when the flags are unset (flags win) — that is how the shipped `frisenbrief-bot.service` is configured. It never prompts: a service must start without a terminal, missing values are an error.
+- Run: `go run ./cmd/frisenbrief-bot` (bare invocation is the daemon) or `go run ./cmd/frisenbrief-bot daemon --host … --email …`. The daemon takes host, email and password from `IMAP_HOST`, `IMAP_EMAIL` and `IMAP_PASSWORD` when the flags are unset (flags win) — that is how the shipped `frisenbrief-bot.service` is configured.
+  It never prompts: a service must start without a terminal, missing values are an error.
 - Verify like CI does (`.github/workflows/go.yml`): `go test -race -v ./...`, `go build -v ./...`, then `golangci-lint run --timeout=5m`. Run all three before pushing.
 - Nix: `nix flake check` builds the package, the converter probe and the NixOS module eval check; `nix build .#frisenbrief-bot` builds the binary; `nix fmt` (nixpkgs-fmt, matching super-linter v5) formats the .nix files. Run `nix flake check` whenever `nix/` or `nixos/` changes.
 - Tests are offline unit tests; no IMAP server or credentials needed.
 
 ## Commit messages
 
-Commit messages follow the [Conventional Commits 1.0.0](https://www.conventionalcommits.org/en/v1.0.0/) specification: `<type>(<scope>): <description>`, with the description in English and in the imperative mood. Types: `feat`, `fix`, `docs`, `style`, `refactor`, `perf`, `test`, `build`, `ci`, `chore`, `revert`; scopes name the affected area (`daemon`, `fetch`, `convert`, `forward`, `cli`, `process`, `nix`, `docker`, …). Breaking changes get `!` before the colon or a `BREAKING CHANGE:` footer (`feat!:` / `fix!:`) — the release versioning is manual (tag push), but the notation documents the break. Details and examples: `CONTRIBUTING.md`.
+Commit messages follow the [Conventional Commits 1.0.0](https://www.conventionalcommits.org/en/v1.0.0/) specification: `<type>(<scope>): <description>`, with the description in English and in the imperative mood.
+Types: `feat`, `fix`, `docs`, `style`, `refactor`, `perf`, `test`, `build`, `ci`, `chore`, `revert`; scopes name the affected area (`daemon`, `fetch`, `convert`, `forward`, `cli`, `process`, `nix`, `docker`, …).
+Breaking changes get `!` before the colon or a `BREAKING CHANGE:` footer (`feat!:` / `fix!:`) — the release versioning is manual (tag push), but the notation documents the break. Details and examples: `CONTRIBUTING.md`.
 
 ## Gotchas
 
@@ -26,10 +32,13 @@ Commit messages follow the [Conventional Commits 1.0.0](https://www.conventional
   Pandoc's output is already LaTeX and must NOT be run through the escaper again (there is a regression test for this).
 - A missing or failing `latexindent` is only a warning, never an error (`internal/touchup`).
 - The `--sent-to` filter is applied client-side after fetching headers (To, Cc, Bcc, Resent-To, Delivered-To, X-Original-To), deliberately not via IMAP SEARCH — server behavior varies and filter decisions must show up in the `--debug` log. Don't replace it with a server-side search. An empty `--sent-to` disables the recipient check (the daemon default: every mail is processed).
-- The daemon must never answer its own mails: `forward.Render` stamps `Auto-Submitted: auto-generated` (RFC 3834) on every outgoing mail, and `daemon.skipReason` skips mails whose sender equals the bot account or that carry `Auto-Submitted` — a reply landing back in a watched folder would otherwise be answered forever. A mail with no usable recipient (and no `--recipient`) is skipped and counts as decided, like attachment-less mails.
+- The daemon must never answer its own mails: `forward.Render` stamps `Auto-Submitted: auto-generated` (RFC 3834) on every outgoing mail, and `daemon.skipReason` skips mails whose sender equals the bot account or that carry `Auto-Submitted` — a reply landing back in a watched folder would otherwise be answered forever.
+  A mail with no usable recipient (and no `--recipient`) is skipped and counts as decided, like attachment-less mails.
 - `--version` returns the sentinel `cli.ErrVersion`; `main()` treats it as success.
 - Language split: everything in the code — identifiers, comments, flags, log and error messages, CLI output and the forwarded mail's body note — is English. German is reserved for user-facing documentation only: `README.md`, the GoReleaser `release.header`, and the `frisenbrief-bot.service` install comments.
   Test fixtures may contain German text content (they exercise the charset escaping and filename sanitizing); the umlaut map in `convert/latex.go` is code data, not a string.
+- Logging is slog through charmbracelet/log (`log.NewWithOptions` implements `slog.Handler`), writing to stderr with no timestamp: the journal and the terminal stamp the lines themselves. charm's styles color the terminal and degrade to plain text on non-TTY output.
+  The raw IMAP traffic with `--debug` bypasses the logger: `fetch.maskingWriter` writes to stderr directly because it feeds the IMAP client's DebugWriter.
 - Subcommands: `cli.Split` treats a missing first argument and a flag as the daemon call, accepts the explicit `daemon` word, and rejects any other non-flag first argument as an error (no silent fallback). `ParseDaemon` never prompts — a service must start without a terminal; missing values are an error instead.
   It falls back to `IMAP_HOST`/`IMAP_EMAIL`/`IMAP_PASSWORD` for host, email and password (flags win) and has no `--verbose`: the daemon logs every step on Info level, `--debug` adds Debug.
 - Daemon watermark policy (`internal/daemon`): a mail counts as processed only after a successful forward (`forward.Sender`); on SMTP failure the cycle stops at that mail and retries it after the next wait, so later mails are re-fetched but never double-sent. Rejected and attachment-less mails count as decided.
