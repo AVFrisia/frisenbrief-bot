@@ -23,8 +23,9 @@ jobs:
       # lives in nix/package.nix and Dependabot cannot fix). A PR whose
       # `nix flake check` fails does not get auto-merged and stays open;
       # for hash mismatches the Nix workflow's fix step pushes the
-      # corrected hash to the PR branch, and this check then passes on the
-      # re-run.
+      # corrected hash to the PR branch, and this check then passes on
+      # the re-run (approve the GITHUB_TOKEN-triggered re-run on the PR
+      # page first).
       - name: Checkout
         if: steps.metadata.outputs.package-ecosystem == 'nix' || steps.metadata.outputs.package-ecosystem == 'gomod'
         uses: actions/checkout@v7

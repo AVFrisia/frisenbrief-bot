@@ -6,7 +6,8 @@ name: Nix
 # changes shows up here instead of breaking `nix build` for users — and
 # on pull requests, where Dependabot cannot fix it, the failure is
 # auto-corrected: determinate-nixd patches the hash and pushes the fix
-# to the PR branch, so the re-run passes and auto-merge proceeds.
+# to the PR branch (the GITHUB_TOKEN-triggered re-run needs an approval
+# on the PR page), then it passes and auto-merge proceeds.
 
 on:
   push:
@@ -45,6 +46,10 @@ jobs:
         # build, extracts the expected hash and patches the Nix files.
         # It is a no-op (no diff, no push) when the failure is not a
         # hash mismatch, so unrelated breakage just stays red.
+        # Note: GitHub holds the runs triggered by this GITHUB_TOKEN
+        # push for approval ("action_required") — approve them on the
+        # PR page. A PAT or GitHub App token for the push would skip
+        # that, at the cost of a secret Dependabot runs must access.
         if: failure() && github.event_name == 'pull_request' && !github.event.pull_request.head.repo.fork
         run: |
           git stash --include-untracked
