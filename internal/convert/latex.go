@@ -40,7 +40,7 @@ func escape(s string) string {
 
 	out := b.String()
 	if dropped > 0 {
-		slog.Debug("Unbekannte Zeichen entfernt", "anzahl", dropped)
+		slog.Debug("dropped unconvertible characters", "count", dropped)
 	}
 	return out
 }
