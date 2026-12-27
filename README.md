@@ -6,11 +6,11 @@
 
 Konvertiert Mailanhänge nach LaTeX.
 
-Der Bot ist in Go geschrieben und läuft als Daemon: Er beobachtet das Postfach dauerhaft per IMAP, konvertiert die Anhänge jeder neuen E-Mail und beantwortet sie automatisch mit den konvertierten Anhängen – an die Adresse, an die die Mail selbst gerichtet war.
+Der Bot läuft als Go-Daemon: Er beobachtet IMAP-Ordner per IDLE, konvertiert die Anhänge jeder neuen Mail und beantwortet sie automatisch mit den konvertierten Dateien – an die Adresse, an die die Mail selbst gerichtet war.
 
 ## Download
 
-Fertige Programme für Windows, macOS und Linux gibt es auf der [Releases-Seite](https://github.com/AVFrisia/frisenbrief-bot/releases/latest). Die Beschreibung des Releases erklärt, welche Datei für welches System gedacht ist und was beim ersten Start zu beachten ist. Gebaut werden die Pakete bei jedem Release automatisch von GitHub Actions (`.github/workflows/release.yml`).
+Fertige Binaries für Linux, macOS und Windows: [Releases](https://github.com/AVFrisia/frisenbrief-bot/releases/latest).
 
 ## Nutzung
 
@@ -43,27 +43,22 @@ Usage of frisenbrief-bot daemon:
         print the version and exit
 ```
 
-Der Daemon läuft auch ohne den Unterbefehl `daemon`: Ein Aufruf ohne Argumente oder nur mit Flags startet ebenfalls den Dienst. Ein anderes Wort als erstes Argument (etwa ein Tippfehler) wird abgelehnt statt stillschweigend ignoriert.
+Der Daemon startet auch ohne den Unterbefehl `daemon` (Aufruf ohne Argumente oder nur mit Flags); ein anderes erstes Wort wird abgelehnt.
 
-Für Skripte und Container lassen sich `--host`, `--email` und `--password` alternativ über die Umgebungsvariablen `IMAP_HOST`, `IMAP_EMAIL` und `IMAP_PASSWORD` setzen – so landet das Passwort weder in der Shell-History noch in der Prozessliste.
+`--host`, `--email` und `--password` lassen sich auch über `IMAP_HOST`, `IMAP_EMAIL` und `IMAP_PASSWORD` setzen – Flags gewinnen. So landet das Passwort weder in der Shell-History noch in der Prozessliste.
 
-Der Filter (`--sent-to`) wird vom Bot selbst angewendet, nachdem die Kopfzeilen der neuen Mails geladen wurden – so funktioniert er unabhängig von der Such-Implementierung des Servers und prüft `To`, `Cc`, `Delivered-To` und verwandte Kopfzeilen.
-Ein leerer `--sent-to` schaltet die Empfängerprüfung ab: Dann beantwortet der Bot jede neue Mail. Mit `--debug` werden zusätzlich alle Filterentscheidungen protokolliert (jede verworfene Mail mit Begründung) sowie der gesamte IMAP-Verkehr.
+`--sent-to` filtert clientseitig gegen die Empfänger-Kopfzeilen der Mail (To, Cc, Delivered-To, …), unabhängig von der SEARCH-Implementierung des Servers; leer bedeutet, dass jede Mail verarbeitet wird. `--debug` protokolliert alle Filterentscheidungen und den IMAP-Verkehr (Passwort maskiert).
 
 ## Daemon
 
-- **Neue Mails** werden über die IMAP-IDLE-Erweiterung gemeldet; spätestens nach `--interval` schaut der Bot von sich aus nochmal nach (Server ohne IDLE fragen nur zyklisch).
-- **Nichts doppelt, nichts verloren:** Der Bot merkt sich pro Ordner die höchste verarbeitete UID in der `--state`-Datei. Eine Mail gilt erst als erledigt, wenn sie erfolgreich weitergeleitet wurde — eine fehlgeschlagene Zustellung wird automatisch wiederholt.
-  Beim ersten Start (oder nachdem der Ordner auf dem Server neu angelegt wurde) beginnt der Daemon bei _jetzt_: Alles, was vorher angekommen ist, wird nicht nachgereicht — Mail, die ankommt, während der Daemon nicht läuft (oder ohne beständige `--state`-Datei läuft), geht ebenfalls verloren.
-- **Das Passwort wird wiederverwendet:** Versand läuft über denselben Server und denselben Account wie der Abruf (SMTP, Port 587 mit STARTTLS bzw. 465 mit implizitem TLS). Die weitergeleitete Mail wird als Antwort auf die Original-Mail aufgebaut (`In-Reply-To`/`References`), Antworten gehen per `Reply-To` an die ursprüngliche Absenderin bzw. den ursprünglichen Absender.
-  Mit `--name` erhält die Absenderzeile einen Anzeigenamen (`Frisenbrief-Bot <frisenbrief@avfrisia.de>`), ohne Flag steht dort nur die Adresse.
-- **Keine Antwort-Schleifen:** Der Bot beantwortet weder seine eigenen Mails wieder noch automatisch erzeugte (`Auto-Submitted`-Kopfzeile, RFC 3834, etwa Abwesenheitsnotizen) — beides würde sonst endlos wieder beantwortet. Ohne Empfänger in den Kopfzeilen wird eine Mail übersprungen und als erledigt markiert.
-- **Gezielt zuhören:** Landen in einem beobachteten Ordner auch fremde Mails (Newsletter, von Menschen weitergeleitete Mails mit alter Empfängerzeile), beantwortet der Bot sie ohne Filter an ihre eigene Empfängeradresse. Mit `--sent-to` verarbeitet er nur Mails, die diese Adresse nennen, und schickt die Antwort dorthin.
-- **Umgebungsvariablen statt Flags:** `--host`, `--email` und `--password` können auch über `IMAP_HOST`, `IMAP_EMAIL` und `IMAP_PASSWORD` gesetzt werden — Flags gewinnen. Genau so ist die systemd-Einheit unten konfiguriert. Der Daemon protokolliert jeden Schritt auf Info-Ebene; `--debug` schaltet zusätzlich die Debug-Meldungen frei.
+- **Abruf:** IMAP IDLE mit Poll-Fallback spätestens alle `--interval`. Der Fortschritt pro Ordner (UIDVALIDITY + letzte UID) liegt in der `--state`-Datei; eine Mail gilt erst nach erfolgreichem Versand als erledigt, bei einem Fehler wird sie beim nächsten Intervall wieder geholt.
+- **Erststart und neue Ordner:** Der Daemon beginnt bei _jetzt_ – vorher eingegangene Mails und Mails aus der Zeit, in der er nicht lief, werden nicht nachgereicht.
+- **Versand:** derselbe Server und Account wie der Abruf (SMTP, Port 587 mit STARTTLS bzw. 465 mit implizitem TLS). Die Antwort baut auf der Original-Mail auf (`In-Reply-To`/`References`, `Reply-To`); `--name` setzt einen Anzeigenamen für die Absenderzeile.
+- **Keine Schleifen:** Der Bot beantwortet weder seine eigenen Mails noch Mails mit `Auto-Submitted`-Kopfzeile (RFC 3834, z. B. Abwesenheitsnotizen). Mails ohne verwertbaren Empfänger werden übersprungen und als erledigt markiert.
 
 ### Als systemd-Dienst installieren
 
-Im Repository liegt `frisenbrief-bot.service`. Vorgehen:
+`frisenbrief-bot.service` liegt im Repository:
 
 ```console
 [johannes@kirby frisenbrief-bot]$ sudo useradd --system --home /var/lib/frisenbrief-bot frisenbrief
@@ -71,7 +66,7 @@ Im Repository liegt `frisenbrief-bot.service`. Vorgehen:
 [johannes@kirby frisenbrief-bot]$ sudo chown frisenbrief:frisenbrief /var/lib/frisenbrief-bot
 [johannes@kirby frisenbrief-bot]$ sudo tee /etc/frisenbrief-bot/frisenbrief-bot.env >/dev/null <<'EOF'
 IMAP_HOST=mail.example.org
-IMAP_EMAIL=bot@avfrisia.de
+IMAP_EMAIL=bot@example.org
 IMAP_PASSWORD=…geheim…
 EOF
 [johannes@kirby frisenbrief-bot]$ sudo chmod 600 /etc/frisenbrief-bot/frisenbrief-bot.env
@@ -80,12 +75,11 @@ EOF
 [johannes@kirby frisenbrief-bot]$ sudo systemctl enable --now frisenbrief-bot.service
 ```
 
-Die Einheit startet den Daemon mit `--state /var/lib/frisenbrief-bot/state.json`; Server, Account und Passwort kommen aus der Umgebungsdatei. Wer weitere Optionen braucht (etwa `--folders` oder `--recipient`), hängt sie per Drop-In an (`systemctl edit frisenbrief-bot`).
-In der Einheit ist eine Standard-Härtung aktiv (Schreibzugriff nur auf das Zustandsverzeichnis, kein Privilegien-Wechsel, privates `/tmp`).
+Die Einheit läuft mit `--state /var/lib/frisenbrief-bot/state.json`; Server, Account und Passwort stehen in der Umgebungdatei (chmod 600). Weitere Optionen hängt ein Drop-In an (`systemctl edit frisenbrief-bot`).
 
 ## Auf NixOS
 
-Das Repository ist ein Flake mit fertigem NixOS-Modul. Einbindung in die eigene Konfiguration:
+Das Repository ist ein Flake mit NixOS-Modul:
 
 ```nix
 # flake.nix
@@ -97,84 +91,52 @@ modules = [ inputs.frisenbrief-bot.nixosModules.default ];
 services.frisenbrief-bot = {
   enable = true;
   environmentFile = "/run/secrets/frisenbrief-bot.env"; # IMAP_HOST= / IMAP_EMAIL= / IMAP_PASSWORD=
-  host = "mail.avfrisia.de";
-  email = "bot@avfrisia.de";
+  host = "mail.example.org";
+  email = "bot@example.org";
 };
 ```
 
-Das Modul startet den Daemon als systemd-Dienst mit dynamischem Benutzer und Zustandsverzeichnis unter `/var/lib/frisenbrief-bot`, legt die Konverter (`pandoc`, `antiword`, `pdftotext`, `latexindent`) auf den Dienst-PATH und übernimmt dieselbe Härtung wie die mitgelieferte Unit.
-`environmentFile` ist Pflicht und darf genau das Format aus dem Abschnitt Daemon verwenden — Flags aus den Optionen (`host`, `email`, …) gewinnen wie auf der Kommandozeile. Die weiteren Optionen (`sentTo`, `recipient`, `folders`, `interval`, `smtpPort`, `statePath`, `debug`, `extraOptions`) folgen den Flags des Daemons.
+`environmentFile` ist Pflicht (Format wie oben). Die übrigen Optionen (`name`, `sentTo`, `recipient`, `folders`, `interval`, `smtpPort`, `statePath`, `debug`, `extraOptions`) entsprechen den Daemon-Flags. Das Modul legt die Konverter (`pandoc`, `antiword`, `pdftotext`, `latexindent`) auf den Dienst-PATH.
 
-Das Paket lässt sich auch ohne Modul bauen: `nix build github:AVFrisia/frisenbrief-bot#frisenbrief-bot` (bzw. `nix build .#frisenbrief-bot` im geklonten Repository). `nix flake check` im Repository prüft Paket, Modul-Erzeugung und die Konverter-Kette.
+Das Paket gibt es auch ohne Modul: `nix build github:AVFrisia/frisenbrief-bot#frisenbrief-bot`.
 
 ## Konvertierung
 
-Konvertierte LaTeX-Dateien werden automatisch auf Sonderzeichen und ordentliche Zeilenlänge formatiert (`latexindent`) und der Antwort-Mail angehängt – zusammen mit den Originalanhängen der E-Mail.
+| Dateityp | Werkzeug |
+| --- | --- |
+| `.docx`, `.odt`, `.rtf`, `.html`, `.md`, … | [pandoc](https://pandoc.org) |
+| `.tex` | unverändert übernommen |
+| `.txt` | Zeichensatzerkennung (Windows-1252 & Co.) + LaTeX-Escaping |
+| `.pdf` | `pdftotext` (poppler-utils) |
+| alte `.doc` | `antiword` |
 
-| Dateityp                                   | Werkzeug                                                   |
-| ------------------------------------------ | ---------------------------------------------------------- |
-| `.docx`, `.odt`, `.rtf`, `.html`, `.md`, … | [pandoc](https://pandoc.org)                               |
-| `.tex`                                     | unverändert übernommen                                     |
-| `.txt`                                     | Zeichensatzerkennung (Windows-1252 & Co.) + LaTeX-Escaping |
-| `.pdf`                                     | `pdftotext` (poppler-utils)                                |
-| alte `.doc`                                | `antiword`                                                 |
-
-Anhänge, für die kein Konverter passt, gehen als Original weiter. Bilder, die in Word-/PDF-Dateien eingebettet sind, werden nicht extrahiert – im Zweifelsfall immer die angehängten Originaldateien oder Mails selber überprüfen!
+Die Ausgabe wird mit `latexindent` formatiert und zusammen mit den Original-Anhängen der Mail geantwortet. Anhänge ohne passenden Konverter gehen als Original weiter; in Word-/PDF-Dateien eingebettete Bilder werden nicht extrahiert.
 
 ## In Docker ausführen
 
-Mit Docker können alle Abhängigkeiten isoliert installiert und der Bot ausgeführt werden.
-
-### Image Bauen
-
-Das Image wird mit jeder Änderung automatisch neu gebaut und als GitHub-Package veröffentlicht.
-
-```console
-[johannes@kirby workflows]$ docker pull ghcr.io/avfrisia/frisenbrief-bot:main
-main: Pulling from av-frisia/frisenbrief-bot
-...
-Status: Downloaded newer image for ghcr.io/av-frisia/frisenbrief-bot:main
-ghcr.io/av-frisia/frisenbrief-bot:main
-```
-
-Ansonsten kann das Image auch wie gewohnt lokal mit `docker build .` gebaut werden.
-
-### Image Ausführen
-
-Beispiel unter Linux:
+Das Image wird bei jedem Push auf `main` gebaut, signiert und veröffentlicht: `ghcr.io/avfrisia/frisenbrief-bot:main`.
 
 ```console
 [johannes@kirby frisenbrief-bot]$ docker run -d --name frisenbrief-bot \
     -v $(pwd)/state:/usr/src/app/state:z \
-    -e IMAP_HOST=mail.stud.uni-hannover.de \
-    -e IMAP_EMAIL=johannes.arnold@stud.uni-hannover.de \
+    -e IMAP_HOST=mail.example.org \
+    -e IMAP_EMAIL=bot@example.org \
     -e IMAP_PASSWORD=…geheim… \
     ghcr.io/avfrisia/frisenbrief-bot:main \
     --state /usr/src/app/state/frisenbrief-bot.state.json
 ```
 
-- `-v $(pwd)/state:/usr/src/app/state` bindet einen Ordner `state` an den im Image vorhandenen `/usr/src/app/state`-Ordner, in dem der Bot seinen Zustand ablegt (`--state`). Ohne beständige Zustandsdatei vergisst der Bot bei jedem Neustart, welche Mails er schon beantwortet hat, und überspringt alles, was während der Downtime ankam.
-- `IMAP_HOST`, `IMAP_EMAIL` und `IMAP_PASSWORD` belegen dieselben Werte, die auch als Flags möglich wären — Flags gewinnen.
-- Statt `docker run -d …` zeigt `docker logs -f frisenbrief-bot` das Protokoll des Bots.
+Ohne beständige Zustandsdatei vergisst der Bot bei jedem Neustart, welche Mails er beantwortet hat. Der Container läuft als unprivilegierter Benutzer `frisia` (UID 1000) – der eingebundene Zustandsordner muss für diese UID schreibbar sein, auf SELinux-Systemen ist die `z-Flag` nötig.
 
-_Der Container läuft aus Sicherheitsgründen als unprivilegierter Benutzer `frisia` (UID 1000). Der eingebundene Zustandsordner muss daher für diese UID schreibbar sein – bei einem auf dem Host mit dem eigenen Benutzer erstellten Ordner ist das meist der Fall._
+## Aus dem Quelltext bauen
 
-_Hinweis:_ Bei manchen Systemen mit SELinux wird die [z-Flag gebraucht](https://docs.docker.com/storage/bind-mounts/#configure-the-selinux-label).
-
-## Installation
-
-Der Bot braucht für die Konvertierung externe Programme: `pandoc`, `antiword`, `pdftotext` (poppler-utils) und `latexindent` (texlive-extra-utils). Sie sind alle im Docker-Image enthalten.
-
-Alternativ den Bot direkt bauen – es genügt eine Go-Toolchain (≥ 1.26):
+Eine Go-Toolchain (≥ 1.26) genügt zum Bauen; die Konverter (`pandoc`, `antiword`, `pdftotext`, `latexindent`) werden erst zur Laufzeit gebraucht – im Docker-Image sind alle enthalten:
 
 ```console
 [johannes@kirby frisenbrief-bot]$ go build ./cmd/frisenbrief-bot
-[johannes@kirby frisenbrief-bot]$ ./frisenbrief-bot --host mail.stud.uni-hannover.de --email johannes.arnold@stud.uni-hannover.de
+[johannes@kirby frisenbrief-bot]$ ./frisenbrief-bot --host mail.example.org --email bot@example.org
 ```
 
 ## Entwicklung
 
-```console
-[johannes@kirby frisenbrief-bot]$ go test ./...
-[johannes@kirby frisenbrief-bot]$ go vet ./...
-```
+Siehe [CONTRIBUTING.md](CONTRIBUTING.md): `go test -race ./...`, `go vet ./...`, `gofmt -l .` — die CI führt dieselben Checks aus.
