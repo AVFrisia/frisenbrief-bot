@@ -15,9 +15,11 @@ updates:
   # Go module updates: every go.mod/go.sum change invalidates the
   # `vendorHash` in nix/package.nix, which Dependabot cannot update (the
   # nix ecosystem only tracks flake.lock). The auto-merge workflow blocks
-  # on `nix flake check` until the hash is fixed on the PR branch. All
-  # updates are grouped into one PR per batch, so each batch costs a
-  # single vendorHash fix instead of one per dependency.
+  # on `nix flake check` until the hash is fixed on the PR branch — the
+  # Nix workflow's fix step does that automatically (determinate-nixd
+  # pushes the corrected hash to the PR branch). All updates are grouped
+  # into one PR per batch, so each batch costs a single vendorHash fix
+  # instead of one per dependency.
   - package-ecosystem: "gomod"
     directory: "/"
     schedule:

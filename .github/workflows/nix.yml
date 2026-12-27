@@ -2,9 +2,11 @@ name: Nix
 
 # NixOS is a first-class target: every push and pull request builds the
 # flake package and runs the flake checks — the converter probe and the
-# NixOS module evaluation. This is also the guard against a stale
-# `vendorHash` after go.mod/go.sum changes: the failure shows up here
-# instead of breaking `nix build` for users.
+# NixOS module evaluation. A stale `vendorHash` after go.mod/go.sum
+# changes shows up here instead of breaking `nix build` for users — and
+# on pull requests, where Dependabot cannot fix it, the failure is
+# auto-corrected: determinate-nixd patches the hash and pushes the fix
+# to the PR branch, so the re-run passes and auto-merge proceeds.
 
 on:
   push:
@@ -14,7 +16,11 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: read
+  # contents: write lets the fix step below push auto-fixed hashes to
+  # the PR branch. Fork pull requests still get a read-only token, and
+  # the fix step skips them; Dependabot and same-repo branch PRs are
+  # the intended users.
+  contents: write
 
 jobs:
   flake-check:
@@ -24,8 +30,33 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v7
       - name: Install Nix
-        uses: DeterminateSystems/nix-installer-action@3138316df39ed29be04236d7ffc686fa525866aa # v23
+        # determinate-nix-action wraps nix-installer-action with
+        # `determinate: true`, which installs the Determinate daemon and
+        # the `determinate-nixd` CLI the fix step below needs.
+        uses: DeterminateSystems/determinate-nix-action@d7938fe2aac02e4b32c5bbe01c7d508b2479ecdb # v3.26.0
       - name: Flake check
         # Builds the package and runs every check the flake defines:
         # the converter probe and the NixOS module eval.
         run: nix flake check
+      - name: Fix hash mismatches
+        # PR-only: a push to main has no PR branch to push a fix to.
+        # The default checkout is the PR's merge ref, so switch to the
+        # head commit first; determinate-nixd then re-runs the failing
+        # build, extracts the expected hash and patches the Nix files.
+        # It is a no-op (no diff, no push) when the failure is not a
+        # hash mismatch, so unrelated breakage just stays red.
+        if: failure() && github.event_name == 'pull_request' && !github.event.pull_request.head.repo.fork
+        run: |
+          git stash --include-untracked
+          git fetch --depth=1 origin "$GITHUB_HEAD_REF"
+          git checkout -B "$GITHUB_HEAD_REF" "${{ github.event.pull_request.head.sha }}"
+          determinate-nixd fix hashes --auto-apply
+          if ! git diff --quiet; then
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git add --update --ignore-removal .
+            git commit -m "[dependabot skip] Automatically fix Nix hashes"
+            git push origin "$GITHUB_HEAD_REF"
+          fi
+          git checkout -
+          git stash pop || true
