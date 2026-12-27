@@ -8,7 +8,6 @@ import (
 	"errors"
 	"flag"
 	"fmt"
-	"io"
 	"log/slog"
 	"os"
 	"os/signal"
@@ -19,6 +18,7 @@ import (
 	"github.com/AVFrisia/frisenbrief-bot/internal/daemon"
 	"github.com/AVFrisia/frisenbrief-bot/internal/forward"
 	"github.com/AVFrisia/frisenbrief-bot/internal/state"
+	"github.com/charmbracelet/log"
 )
 
 func main() {
@@ -51,7 +51,7 @@ func runDaemon(args []string) error {
 	if opts.Debug {
 		level = slog.LevelDebug
 	}
-	initLogging(os.Stderr, level)
+	initLogging(level)
 	slog.Info("daemon started", "version", cli.Version,
 		"folders", strings.Join(opts.Folders, ", "), "interval", opts.Interval)
 
@@ -96,9 +96,14 @@ func runDaemon(args []string) error {
 	return nil
 }
 
-// initLogging installs the default logger on out. Warnings and errors
-// always show; the structured per-step messages appear at Info, and
-// --debug adds the Debug level on top.
-func initLogging(out io.Writer, level slog.Level) {
-	slog.SetDefault(slog.New(slog.NewTextHandler(out, &slog.HandlerOptions{Level: level})))
+// initLogging installs the charmbracelet logger as the slog default on
+// stderr. Warnings and errors always show; the structured per-step
+// messages appear at Info, and --debug adds the Debug level on top.
+// The timestamp is left out: the journal and the terminal stamp the
+// line themselves.
+func initLogging(level slog.Level) {
+	slog.SetDefault(slog.New(log.NewWithOptions(os.Stderr, log.Options{
+		// charm's levels share slog's numeric scale.
+		Level: log.Level(level),
+	})))
 }
