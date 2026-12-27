@@ -12,3 +12,27 @@ updates:
     directory: "/"
     schedule:
       interval: "daily"
+  # Go module updates: every go.mod/go.sum change invalidates the
+  # `vendorHash` in nix/package.nix, which Dependabot cannot update (the
+  # nix ecosystem only tracks flake.lock). The auto-merge workflow blocks
+  # on `nix flake check` until the hash is fixed on the PR branch. All
+  # updates are grouped into one PR per batch, so each batch costs a
+  # single vendorHash fix instead of one per dependency.
+  - package-ecosystem: "gomod"
+    directory: "/"
+    schedule:
+      interval: "daily"
+    groups:
+      go-modules:
+        patterns:
+          - "*"
+  # Tracks flake.lock: Dependabot opens a pull request when a flake input
+  # has a newer upstream commit (weekly, to match the nixpkgs cadence
+  # without opening a PR every day). Refs pinned inside flake.nix itself
+  # (e.g. the nixpkgs branch) are not supported by Dependabot and stay a
+  # deliberate change.
+  - package-ecosystem: "nix"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+      day: "monday"

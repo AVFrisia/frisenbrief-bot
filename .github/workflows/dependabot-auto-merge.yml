@@ -14,13 +14,29 @@ jobs:
     steps:
       - name: Dependabot metadata
         id: metadata
-        uses: dependabot/fetch-metadata@25dd0e34f4fe68f24cc83900b1fe3fe149efef98
+        uses: dependabot/fetch-metadata@25dd0e34f4fe68f24cc83900b1fe3fe149efef98 # v3.1.0
         with:
           github-token: "${{ secrets.GITHUB_TOKEN }}"
+      # Validate the PRs that can affect the flake here instead of relying
+      # on branch protection: nix lock updates carry no semver metadata at
+      # all, and gomod updates invalidate the pinned `vendorHash` (which
+      # lives in nix/package.nix and Dependabot cannot fix). A PR whose
+      # `nix flake check` fails does not get auto-merged and stays open for
+      # a human.
+      - name: Checkout
+        if: steps.metadata.outputs.package-ecosystem == 'nix' || steps.metadata.outputs.package-ecosystem == 'gomod'
+        uses: actions/checkout@v4
+      - name: Install Nix
+        if: steps.metadata.outputs.package-ecosystem == 'nix' || steps.metadata.outputs.package-ecosystem == 'gomod'
+        uses: DeterminateSystems/nix-installer-action@3138316df39ed29be04236d7ffc686fa525866aa # v23
+      - name: Flake check
+        if: steps.metadata.outputs.package-ecosystem == 'nix' || steps.metadata.outputs.package-ecosystem == 'gomod'
+        run: nix flake check
       - name: Enable auto-merge for Dependabot PRs
         if: >-
           steps.metadata.outputs.update-type == 'version-update:semver-patch' ||
-          steps.metadata.outputs.update-type == 'version-update:semver-minor'
+          steps.metadata.outputs.update-type == 'version-update:semver-minor' ||
+          steps.metadata.outputs.package-ecosystem == 'nix'
         run: gh pr merge --auto --merge "$PR_URL"
         env:
           PR_URL: ${{github.event.pull_request.html_url}}
