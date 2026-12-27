@@ -25,7 +25,7 @@ jobs:
       # a human.
       - name: Checkout
         if: steps.metadata.outputs.package-ecosystem == 'nix' || steps.metadata.outputs.package-ecosystem == 'gomod'
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
       - name: Install Nix
         if: steps.metadata.outputs.package-ecosystem == 'nix' || steps.metadata.outputs.package-ecosystem == 'gomod'
         uses: DeterminateSystems/nix-installer-action@3138316df39ed29be04236d7ffc686fa525866aa # v23
