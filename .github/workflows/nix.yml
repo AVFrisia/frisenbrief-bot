@@ -1,0 +1,31 @@
+name: Nix
+
+# NixOS is a first-class target: every push and pull request builds the
+# flake package and runs the flake checks — the converter probe and the
+# NixOS module evaluation. This is also the guard against a stale
+# `vendorHash` after go.mod/go.sum changes: the failure shows up here
+# instead of breaking `nix build` for users.
+
+on:
+  push:
+    branches: [ main ]
+  pull_request:
+    branches: [ main ]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  flake-check:
+    name: Flake check
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Install Nix
+        uses: DeterminateSystems/nix-installer-action@3138316df39ed29be04236d7ffc686fa525866aa # v23
+      - name: Flake check
+        # Builds the package and runs every check the flake defines:
+        # the converter probe and the NixOS module eval.
+        run: nix flake check

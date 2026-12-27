@@ -85,10 +85,14 @@
           converters = pkgs.runCommand "frisenbrief-bot-converters" { } ''
             set -euo pipefail
             export PATH="${pkgs.lib.makeBinPath (converters pkgs)}:$PATH"
+            # No `grep -q` here on purpose: -q exits at the first match and
+            # closes its stdin, so a producer still writing dies of SIGPIPE
+            # and `pipefail` turns that into an intermittent check failure
+            # (exit 141). Plain grep reads the whole stream and cannot race.
             pandoc --version >/dev/null
-            antiword 2>&1 | grep -qi antiword # exits nonzero without arguments
-            pdftotext -v 2>&1 | grep -q pdftotext
-            latexindent --version | grep -q "3\."
+            antiword 2>&1 | grep -i antiword >/dev/null
+            pdftotext -v 2>&1 | grep pdftotext >/dev/null
+            latexindent --version | grep "3\." >/dev/null
             touch "$out"
           '';
 

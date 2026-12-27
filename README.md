@@ -2,6 +2,7 @@
 
 [![Lint Code Base](https://github.com/AV-Frisia/frisenbrief-bot/actions/workflows/linter.yml/badge.svg)](https://github.com/AV-Frisia/frisenbrief-bot/actions/workflows/linter.yml)
 [![Go](https://github.com/AV-Frisia/frisenbrief-bot/actions/workflows/go.yml/badge.svg)](https://github.com/AV-Frisia/frisenbrief-bot/actions/workflows/go.yml)
+[![Nix](https://github.com/AV-Frisia/frisenbrief-bot/actions/workflows/nix.yml/badge.svg)](https://github.com/AV-Frisia/frisenbrief-bot/actions/workflows/nix.yml)
 
 Konvertiert Mailanhänge nach LaTeX.
 
@@ -46,14 +47,16 @@ Der Daemon läuft auch ohne den Unterbefehl `daemon`: Ein Aufruf ohne Argumente 
 
 Für Skripte und Container lassen sich `--host`, `--email` und `--password` alternativ über die Umgebungsvariablen `IMAP_HOST`, `IMAP_EMAIL` und `IMAP_PASSWORD` setzen – so landet das Passwort weder in der Shell-History noch in der Prozessliste.
 
-Der Filter (`--sent-to`) wird vom Bot selbst angewendet, nachdem die Kopfzeilen der neuen Mails geladen wurden – so funktioniert er unabhängig von der Such-Implementierung des Servers und prüft `To`, `Cc`, `Delivered-To` und verwandte Kopfzeilen. Ein leerer `--sent-to` schaltet die Empfängerprüfung ab: Dann beantwortet der Bot jede neue Mail. Mit `--debug` werden zusätzlich alle Filterentscheidungen protokolliert (jede verworfene Mail mit Begründung) sowie der gesamte IMAP-Verkehr.
+Der Filter (`--sent-to`) wird vom Bot selbst angewendet, nachdem die Kopfzeilen der neuen Mails geladen wurden – so funktioniert er unabhängig von der Such-Implementierung des Servers und prüft `To`, `Cc`, `Delivered-To` und verwandte Kopfzeilen.
+Ein leerer `--sent-to` schaltet die Empfängerprüfung ab: Dann beantwortet der Bot jede neue Mail. Mit `--debug` werden zusätzlich alle Filterentscheidungen protokolliert (jede verworfene Mail mit Begründung) sowie der gesamte IMAP-Verkehr.
 
 ## Daemon
 
 - **Neue Mails** werden über die IMAP-IDLE-Erweiterung gemeldet; spätestens nach `--interval` schaut der Bot von sich aus nochmal nach (Server ohne IDLE fragen nur zyklisch).
 - **Nichts doppelt, nichts verloren:** Der Bot merkt sich pro Ordner die höchste verarbeitete UID in der `--state`-Datei. Eine Mail gilt erst als erledigt, wenn sie erfolgreich weitergeleitet wurde — eine fehlgeschlagene Zustellung wird automatisch wiederholt.
   Beim ersten Start (oder nachdem der Ordner auf dem Server neu angelegt wurde) beginnt der Daemon bei *jetzt*: Alles, was vorher angekommen ist, wird nicht nachgereicht — Mail, die ankommt, während der Daemon nicht läuft (oder ohne beständige `--state`-Datei läuft), geht ebenfalls verloren.
-- **Das Passwort wird wiederverwendet:** Versand läuft über denselben Server und denselben Account wie der Abruf (SMTP, Port 587 mit STARTTLS bzw. 465 mit implizitem TLS). Die weitergeleitete Mail wird als Antwort auf die Original-Mail aufgebaut (`In-Reply-To`/`References`), Antworten gehen per `Reply-To` an die ursprüngliche Absenderin bzw. den ursprünglichen Absender. Mit `--name` erhält die Absenderzeile einen Anzeigenamen (`Frisenbrief-Bot <frisenbrief@avfrisia.de>`), ohne Flag steht dort nur die Adresse.
+- **Das Passwort wird wiederverwendet:** Versand läuft über denselben Server und denselben Account wie der Abruf (SMTP, Port 587 mit STARTTLS bzw. 465 mit implizitem TLS). Die weitergeleitete Mail wird als Antwort auf die Original-Mail aufgebaut (`In-Reply-To`/`References`), Antworten gehen per `Reply-To` an die ursprüngliche Absenderin bzw. den ursprünglichen Absender.
+  Mit `--name` erhält die Absenderzeile einen Anzeigenamen (`Frisenbrief-Bot <frisenbrief@avfrisia.de>`), ohne Flag steht dort nur die Adresse.
 - **Keine Antwort-Schleifen:** Der Bot beantwortet weder seine eigenen Mails wieder noch automatisch erzeugte (`Auto-Submitted`-Kopfzeile, RFC 3834, etwa Abwesenheitsnotizen) — beides würde sonst endlos wieder beantwortet. Ohne Empfänger in den Kopfzeilen wird eine Mail übersprungen und als erledigt markiert.
 - **Gezielt zuhören:** Landen in einem beobachteten Ordner auch fremde Mails (Newsletter, von Menschen weitergeleitete Mails mit alter Empfängerzeile), beantwortet der Bot sie ohne Filter an ihre eigene Empfängeradresse. Mit `--sent-to` verarbeitet er nur Mails, die diese Adresse nennen, und schickt die Antwort dorthin.
 - **Umgebungsvariablen statt Flags:** `--host`, `--email` und `--password` können auch über `IMAP_HOST`, `IMAP_EMAIL` und `IMAP_PASSWORD` gesetzt werden — Flags gewinnen. Genau so ist die systemd-Einheit unten konfiguriert. Der Daemon protokolliert jeden Schritt auf Info-Ebene; `--debug` schaltet zusätzlich die Debug-Meldungen frei.
