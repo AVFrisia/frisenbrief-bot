@@ -2,7 +2,11 @@
 #
 # Built with buildGoModule from go.mod/go.sum. vendorHash pins the Go
 # module cache contents — after a dependency bump, `nix build` fails and
-# prints the hash to paste here.
+# prints the hash to paste here; on pull requests CI pushes the fix
+# automatically (.github/workflows/nix.yml). goSum tracks go.sum itself:
+# without it a stale go.sum reuses the cached goModules derivation and
+# the build dies with a confusing "inconsistent vendoring" error instead
+# of the clean hash mismatch.
 { lib
 , buildGoModule
 , version ? "dev"
@@ -19,6 +23,8 @@ buildGoModule {
   # The Go tests need pandoc (docx fixtures) and run an SMTP server;
   # CI (.github/workflows/go.yml) covers them with the right setup.
   doCheck = false;
+
+  goSum = ../go.sum;
 
   vendorHash = "sha256-q4nJ/ptjRv/GZ9pGcdiQxKXTGYkdoP5JuEzZ7V4k1q4=";
 
