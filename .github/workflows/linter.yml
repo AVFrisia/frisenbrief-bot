@@ -21,6 +21,12 @@ on:
   pull_request:
     branches: [master, main]
 
+# Super-linter posts commit statuses with the token; nothing else needs
+# write access.
+permissions:
+  contents: read
+  statuses: write
+
 ###############
 # Set the Job #
 ###############
@@ -54,6 +60,12 @@ jobs:
           # Go is linted by the go workflow (golangci-lint), whose version
           # tracks go.mod; the one bundled in super-linter does not.
           VALIDATE_GO: false
+          # Same version-skew story: the bundled golangci-lint (built with
+          # go1.23) cannot even load a config for go.mod's go 1.26, and the
+          # bundled goreleaser predates the `formats` archive schema that
+          # the goreleaser running releases (~> v2) validates fine.
+          VALIDATE_GO_MODULES: false
+          VALIDATE_GO_RELEASER: false
           # Change to 'master' if your main branch differs
           DEFAULT_BRANCH: main
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

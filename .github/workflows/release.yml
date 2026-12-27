@@ -7,7 +7,7 @@ name: Release
 # uploads it as workflow artifacts, without creating a release.
 on:
   push:
-    tags: [ 'v*' ]
+    tags: ["v*"]
   workflow_dispatch:
 
 permissions:

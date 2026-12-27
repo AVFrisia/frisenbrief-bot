@@ -7,13 +7,13 @@ name: Docker
 
 on:
   schedule:
-    - cron: '28 16 * * *'
+    - cron: "28 16 * * *"
   push:
-    branches: [ main ]
+    branches: [main]
     # Publish semver tags as releases.
-    tags: [ 'v*.*.*' ]
+    tags: ["v*.*.*"]
   pull_request:
-    branches: [ main ]
+    branches: [main]
 
 env:
   # Use docker.io for Docker Hub if empty
@@ -21,10 +21,12 @@ env:
   # github.repository as <account>/<repo>
   IMAGE_NAME: ${{ github.repository }}
 
+# The build job widens this for its own steps below.
+permissions:
+  contents: read
 
 jobs:
   build:
-
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -43,8 +45,7 @@ jobs:
         if: github.event_name != 'pull_request'
         uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
         with:
-          cosign-release: 'v3.1.7'
-
+          cosign-release: "v3.1.7"
 
       # Workaround: https://github.com/docker/build-push-action/issues/461
       - name: Setup Docker buildx

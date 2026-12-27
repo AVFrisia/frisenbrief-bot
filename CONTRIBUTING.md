@@ -28,7 +28,7 @@ This repository follows the [Conventional Commits 1.0.0](https://www.conventiona
 
 - The **type** is one of: `feat`, `fix`, `docs`, `style`, `refactor`, `perf`, `test`, `build`, `ci`, `chore`, `revert`.
 - The **scope**, when present, names the affected area in lower case — for example `daemon`, `fetch`, `convert`, `forward`, `cli`, `process`, `nix`, `docker` or `ci`.
-- The **description** is written in English, in the imperative mood ("add", not "added" or "adds"), without a trailing period. Use the body to explain *why* a change is made when that is not obvious from the description.
+- The **description** is written in English, in the imperative mood ("add", not "added" or "adds"), without a trailing period. Use the body to explain _why_ a change is made when that is not obvious from the description.
 - **Breaking changes** are marked either with `!` before the colon (`feat!:`) or with a `BREAKING CHANGE:` footer describing what breaks and what to do about it. A breaking change signals a major version bump, `feat` a minor bump and `fix` a patch bump.
 
 Examples:

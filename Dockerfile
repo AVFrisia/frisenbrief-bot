@@ -15,6 +15,9 @@ RUN CGO_ENABLED=0 go build -trimpath \
     -o /out/frisenbrief-bot ./cmd/frisenbrief-bot
 
 # --- Runtime stage: converters and formatters, no Go toolchain --------------
+# The bot runs as PID 1, so container exit already signals process death,
+# and no external probe can observe IMAP IDLE health.
+# checkov:skip=CKV_DOCKER_2:the bot is PID 1; liveness is container exit
 FROM debian:bookworm-slim
 
 ARG DEBIAN_FRONTEND=noninteractive

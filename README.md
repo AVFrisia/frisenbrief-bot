@@ -54,7 +54,7 @@ Ein leerer `--sent-to` schaltet die Empfängerprüfung ab: Dann beantwortet der 
 
 - **Neue Mails** werden über die IMAP-IDLE-Erweiterung gemeldet; spätestens nach `--interval` schaut der Bot von sich aus nochmal nach (Server ohne IDLE fragen nur zyklisch).
 - **Nichts doppelt, nichts verloren:** Der Bot merkt sich pro Ordner die höchste verarbeitete UID in der `--state`-Datei. Eine Mail gilt erst als erledigt, wenn sie erfolgreich weitergeleitet wurde — eine fehlgeschlagene Zustellung wird automatisch wiederholt.
-  Beim ersten Start (oder nachdem der Ordner auf dem Server neu angelegt wurde) beginnt der Daemon bei *jetzt*: Alles, was vorher angekommen ist, wird nicht nachgereicht — Mail, die ankommt, während der Daemon nicht läuft (oder ohne beständige `--state`-Datei läuft), geht ebenfalls verloren.
+  Beim ersten Start (oder nachdem der Ordner auf dem Server neu angelegt wurde) beginnt der Daemon bei _jetzt_: Alles, was vorher angekommen ist, wird nicht nachgereicht — Mail, die ankommt, während der Daemon nicht läuft (oder ohne beständige `--state`-Datei läuft), geht ebenfalls verloren.
 - **Das Passwort wird wiederverwendet:** Versand läuft über denselben Server und denselben Account wie der Abruf (SMTP, Port 587 mit STARTTLS bzw. 465 mit implizitem TLS). Die weitergeleitete Mail wird als Antwort auf die Original-Mail aufgebaut (`In-Reply-To`/`References`), Antworten gehen per `Reply-To` an die ursprüngliche Absenderin bzw. den ursprünglichen Absender.
   Mit `--name` erhält die Absenderzeile einen Anzeigenamen (`Frisenbrief-Bot <frisenbrief@avfrisia.de>`), ohne Flag steht dort nur die Adresse.
 - **Keine Antwort-Schleifen:** Der Bot beantwortet weder seine eigenen Mails wieder noch automatisch erzeugte (`Auto-Submitted`-Kopfzeile, RFC 3834, etwa Abwesenheitsnotizen) — beides würde sonst endlos wieder beantwortet. Ohne Empfänger in den Kopfzeilen wird eine Mail übersprungen und als erledigt markiert.
@@ -111,13 +111,13 @@ Das Paket lässt sich auch ohne Modul bauen: `nix build github:AVFrisia/frisenbr
 
 Konvertierte LaTeX-Dateien werden automatisch auf Sonderzeichen und ordentliche Zeilenlänge formatiert (`latexindent`) und der Antwort-Mail angehängt – zusammen mit den Originalanhängen der E-Mail.
 
-| Dateityp | Werkzeug |
-| --- | --- |
-| `.docx`, `.odt`, `.rtf`, `.html`, `.md`, … | [pandoc](https://pandoc.org) |
-| `.tex` | unverändert übernommen |
-| `.txt` | Zeichensatzerkennung (Windows-1252 & Co.) + LaTeX-Escaping |
-| `.pdf` | `pdftotext` (poppler-utils) |
-| alte `.doc` | `antiword` |
+| Dateityp                                   | Werkzeug                                                   |
+| ------------------------------------------ | ---------------------------------------------------------- |
+| `.docx`, `.odt`, `.rtf`, `.html`, `.md`, … | [pandoc](https://pandoc.org)                               |
+| `.tex`                                     | unverändert übernommen                                     |
+| `.txt`                                     | Zeichensatzerkennung (Windows-1252 & Co.) + LaTeX-Escaping |
+| `.pdf`                                     | `pdftotext` (poppler-utils)                                |
+| alte `.doc`                                | `antiword`                                                 |
 
 Anhänge, für die kein Konverter passt, gehen als Original weiter. Bilder, die in Word-/PDF-Dateien eingebettet sind, werden nicht extrahiert – im Zweifelsfall immer die angehängten Originaldateien oder Mails selber überprüfen!
 
@@ -157,9 +157,9 @@ Beispiel unter Linux:
 - `IMAP_HOST`, `IMAP_EMAIL` und `IMAP_PASSWORD` belegen dieselben Werte, die auch als Flags möglich wären — Flags gewinnen.
 - Statt `docker run -d …` zeigt `docker logs -f frisenbrief-bot` das Protokoll des Bots.
 
-*Der Container läuft aus Sicherheitsgründen als unprivilegierter Benutzer `frisia` (UID 1000). Der eingebundene Zustandsordner muss daher für diese UID schreibbar sein – bei einem auf dem Host mit dem eigenen Benutzer erstellten Ordner ist das meist der Fall.*
+_Der Container läuft aus Sicherheitsgründen als unprivilegierter Benutzer `frisia` (UID 1000). Der eingebundene Zustandsordner muss daher für diese UID schreibbar sein – bei einem auf dem Host mit dem eigenen Benutzer erstellten Ordner ist das meist der Fall._
 
-*Hinweis:* Bei manchen Systemen mit SELinux wird die [z-Flag gebraucht](https://docs.docker.com/storage/bind-mounts/#configure-the-selinux-label).
+_Hinweis:_ Bei manchen Systemen mit SELinux wird die [z-Flag gebraucht](https://docs.docker.com/storage/bind-mounts/#configure-the-selinux-label).
 
 ## Installation
 
