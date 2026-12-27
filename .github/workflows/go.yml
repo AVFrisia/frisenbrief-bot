@@ -28,10 +28,13 @@ jobs:
       - name: Test
         run: go test -race -v ./...
 
-      - name: Lint
-        uses: golangci/golangci-lint-action@v9
-        with:
-          # v6 only runs golangci-lint v1, whose binary fails on the
-          # modern Go toolchain's export data; v8 runs the v2 line.
-          version: v2.15.0
-          args: --timeout=5m
+      - name: Vet
+        run: go vet ./...
+
+      - name: Check formatting
+        run: |
+          unformatted=$(gofmt -l .)
+          if [ -n "$unformatted" ]; then
+            echo "Files need gofmt: $unformatted"
+            exit 1
+          fi

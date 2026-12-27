@@ -14,7 +14,7 @@ Progress lives in `internal/state` (per-folder UIDVALIDITY + last-seen UID, JSON
 
 - Run: `go run ./cmd/frisenbrief-bot` (bare invocation is the daemon) or `go run ./cmd/frisenbrief-bot daemon --host … --email …`. The daemon takes host, email and password from `IMAP_HOST`, `IMAP_EMAIL` and `IMAP_PASSWORD` when the flags are unset (flags win) — that is how the shipped `frisenbrief-bot.service` is configured.
   It never prompts: a service must start without a terminal, missing values are an error.
-- Verify like CI does (`.github/workflows/go.yml`): `go test -race -v ./...`, `go build -v ./...`, then `golangci-lint run --timeout=5m`. Run all three before pushing.
+- Verify like CI does (`.github/workflows/go.yml`): `go test -race -v ./...`, `go build -v ./...`, then `go vet ./...` and `gofmt -l .` (must print nothing). Run all four before pushing.
 - Nix: `nix flake check` builds the package, the converter probe and the NixOS module eval check; `nix build .#frisenbrief-bot` builds the binary; `nix fmt` (nixpkgs-fmt, matching super-linter v5) formats the .nix files. Run `nix flake check` whenever `nix/` or `nixos/` changes.
 - Tests are offline unit tests; no IMAP server or credentials needed.
 
@@ -62,7 +62,7 @@ Breaking changes get `!` before the colon or a `BREAKING CHANGE:` footer (`feat!
 
 ## CI notes
 
-- super-linter (`.github/workflows/linter.yml`) runs with `VALIDATE_GO=false`; Go is linted by golangci-lint in go.yml instead. Don't re-enable Go there.
+- super-linter (`.github/workflows/linter.yml`) runs with `VALIDATE_GO=false`; Go is checked by `go vet` and `gofmt` in go.yml instead. Don't re-enable Go there.
 - super-linter also runs textlint with a terminology rule that wants "email" instead of "E-Mail" — wrong for the German docs. The config in `.github/linters/.textlintrc` (super-linter's config directory) excludes exactly that default term while keeping the rest of the rule active; textlint fails on a config with no active rules at all.
 - markdownlint's MD013 line limit is 400 with code blocks exempt, which the README's flag-help blocks rely on. super-linter lints whole changed files, not just the diff: a one-line edit to AGENTS.md surfaces pre-existing violations elsewhere in it — keep every Markdown line under the limit.
   jscpd and checkov scan the whole codebase in super-linter v7 (v5 only saw changed files), so pre-existing issues surface on every PR — keep both clean repo-wide. jscpd stays at a 0% duplicate threshold: extract shared helpers instead of ignoring duplicates.

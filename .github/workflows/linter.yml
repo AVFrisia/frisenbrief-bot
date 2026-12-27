@@ -57,8 +57,9 @@ jobs:
         uses: github/super-linter@v7
         env:
           VALIDATE_ALL_CODEBASE: false
-          # Go is linted by the go workflow (golangci-lint), whose version
-          # tracks go.mod; the one bundled in super-linter does not.
+          # Go is checked by the go workflow (go vet + gofmt); super-linter's
+          # bundled golangci-lint also predates go.mod's Go version (see the
+          # GO_MODULES note below).
           VALIDATE_GO: false
           # Same version-skew story: the bundled golangci-lint (built with
           # go1.23) cannot even load a config for go.mod's go 1.26, and the

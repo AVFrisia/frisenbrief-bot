@@ -9,10 +9,11 @@ A Go toolchain (≥ 1.26) is enough to build and test. The converters (`pandoc`,
 ```console
 [johannes@kirby frisenbrief-bot]$ go build ./cmd/frisenbrief-bot
 [johannes@kirby frisenbrief-bot]$ go test -race ./...
-[johannes@kirby frisenbrief-bot]$ golangci-lint run --timeout=5m
+[johannes@kirby frisenbrief-bot]$ go vet ./...
+[johannes@kirby frisenbrief-bot]$ gofmt -l .
 ```
 
-CI (`.github/workflows/go.yml`) runs exactly these checks on every pull request; `.github/workflows/nix.yml` additionally runs `nix flake check` (package, NixOS module and converter probe) on every push and pull request. Tests are offline unit tests; no IMAP server or credentials are needed.
+CI (`.github/workflows/go.yml`) runs exactly these checks — a clean `gofmt -l .` prints nothing — on every pull request; `.github/workflows/nix.yml` additionally runs `nix flake check` (package, NixOS module and converter probe) on every push and pull request. Tests are offline unit tests; no IMAP server or credentials are needed.
 
 ## Commit messages
 
