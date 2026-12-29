@@ -51,6 +51,37 @@ Der Daemon startet auch ohne den Unterbefehl `daemon` (Aufruf ohne Argumente ode
 
 ## Daemon
 
+### Datenfluss
+
+Das Diagramm zeigt den Weg einer Mail durch den Bot; bei jeder Änderung an der Pipeline ist es mitzupflegen.
+
+```mermaid
+flowchart TD
+    IMAP["IMAP-Server: beobachtete Ordner"] -->|"IMAP IDLE, Poll-Fallback spätestens nach Ablauf von interval"| FETCH["fetch: neue UIDs abrufen (Header und Anhänge)"]
+    STATE[("state-Datei: UIDVALIDITY und letzte UID je Ordner")]
+    STATE -.->|"Wasserzeichen: nur UIDs darüber"| FETCH
+    FETCH --> FILTER{"daemon: Mail verarbeiten?"}
+    FILTER -->|"nein: eigene oder Auto-Submitted-Mail, sent-to-Filter, keine Anhänge oder kein Empfänger"| SKIP["übersprungen, gilt als erledigt"]
+    SKIP --> STATE
+    FILTER -->|"ja"| CONV["process.Convert: Routing nach Dateityp (im Speicher)"]
+    CONV --> IMG["Bilder: nicht dekodieren, Original weiterleiten"]
+    CONV --> TEX[".tex: unverändert"]
+    CONV --> PDF[".pdf: pdftotext"]
+    CONV --> DOC[".doc: antiword"]
+    CONV --> TXT[".txt: Zeichensatzerkennung und LaTeX-Escaping"]
+    CONV --> PANDOC["übrige Endungen (docx, odt, rtf, html, md, …): pandoc"]
+    PDF --> IND["touchup: latexindent formatiert, Fehler nur Warnung"]
+    DOC --> IND
+    TXT --> IND
+    PANDOC --> IND
+    IND --> RENDER["forward.Render: Antwort baut auf der Original-Mail auf<br/>(From ist der Bot, Reply-To und In-Reply-To/References kommen aus der Original-Mail)"]
+    TEX -->|"Original-Anhang"| RENDER
+    IMG -->|"Original-Anhang"| RENDER
+    RENDER --> SMTP["SMTP-Versand an den Empfänger der Original-Mail<br/>(oder der feste recipient), Port 587 mit STARTTLS oder 465 mit TLS"]
+    SMTP -->|"erfolgreich: Wasserzeichen rückt vor"| STATE
+    SMTP -->|"Fehler: Mail wird im nächsten Intervall erneut geholt, nichts geht doppelt raus"| FETCH
+```
+
 - **Abruf:** IMAP IDLE mit Poll-Fallback spätestens alle `--interval`. Der Fortschritt pro Ordner (UIDVALIDITY + letzte UID) liegt in der `--state`-Datei; eine Mail gilt erst nach erfolgreichem Versand als erledigt, bei einem Fehler wird sie beim nächsten Intervall wieder geholt.
 - **Erststart und neue Ordner:** Der Daemon beginnt bei _jetzt_ – vorher eingegangene Mails und Mails aus der Zeit, in der er nicht lief, werden nicht nachgereicht.
 - **Versand:** derselbe Server und Account wie der Abruf (SMTP, Port 587 mit STARTTLS bzw. 465 mit implizitem TLS). Die Antwort baut auf der Original-Mail auf (`In-Reply-To`/`References`, `Reply-To`); `--name` setzt einen Anzeigenamen für die Absenderzeile.
@@ -102,13 +133,13 @@ Das Paket gibt es auch ohne Modul: `nix build github:AVFrisia/frisenbrief-bot#fr
 
 ## Konvertierung
 
-| Dateityp | Werkzeug |
-| --- | --- |
-| `.docx`, `.odt`, `.rtf`, `.html`, `.md`, … | [pandoc](https://pandoc.org) |
-| `.tex` | unverändert übernommen |
-| `.txt` | Zeichensatzerkennung (Windows-1252 & Co.) + LaTeX-Escaping |
-| `.pdf` | `pdftotext` (poppler-utils) |
-| alte `.doc` | `antiword` |
+| Dateityp                                   | Werkzeug                                                   |
+| ------------------------------------------ | ---------------------------------------------------------- |
+| `.docx`, `.odt`, `.rtf`, `.html`, `.md`, … | [pandoc](https://pandoc.org)                               |
+| `.tex`                                     | unverändert übernommen                                     |
+| `.txt`                                     | Zeichensatzerkennung (Windows-1252 & Co.) + LaTeX-Escaping |
+| `.pdf`                                     | `pdftotext` (poppler-utils)                                |
+| alte `.doc`                                | `antiword`                                                 |
 
 Die Ausgabe wird mit `latexindent` formatiert und zusammen mit den Original-Anhängen der Mail geantwortet. Anhänge ohne passenden Konverter gehen als Original weiter; in Word-/PDF-Dateien eingebettete Bilder werden nicht extrahiert.
 
