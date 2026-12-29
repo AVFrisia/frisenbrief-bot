@@ -1,72 +1,40 @@
 ---
-#################################
-#################################
-## Super Linter GitHub Actions ##
-#################################
-#################################
-name: Lint Code Base
+name: Lint
 
-#
-# Documentation:
-# https://docs.github.com/en/actions/learn-github-actions/workflow-syntax-for-github-actions
-#
+on: # yamllint disable-line rule:truthy
+  push: null
+  pull_request: null
 
-#############################
-# Start the job on all push #
-#############################
-on:
-  push:
-    branches-ignore: [master, main]
-    # Remove the line above to run when pushing to master
-  pull_request:
-    branches: [master, main]
+permissions: {}
 
-# Super-linter posts commit statuses with the token; nothing else needs
-# write access.
-permissions:
-  contents: read
-  statuses: write
-
-###############
-# Set the Job #
-###############
 jobs:
   build:
-    # Name the Job
-    name: Lint Code Base
-    # Set the agent to run on
+    name: Lint
     runs-on: ubuntu-latest
 
-    ##################
-    # Load all steps #
-    ##################
+    permissions:
+      # contents permission to clone the repository
+      contents: read
+      packages: read
+      # issues and pull-requests permissions to write results as pull
+      # request comments. Omit them if you don't need summary comments
+      issues: write
+      pull-requests: write
+      # To report GitHub Actions status checks. Omit if you don't need
+      # to update commit status
+      statuses: write
+
     steps:
-      ##########################
-      # Checkout the code base #
-      ##########################
-      - name: Checkout Code
+      - name: Checkout code
         uses: actions/checkout@v7
         with:
-          # Full git history is needed to get a proper list of changed files within `super-linter`
+          # super-linter needs the full git history to get the
+          # list of files that changed across commits
           fetch-depth: 0
+          persist-credentials: false
 
-      ################################
-      # Run Linter against code base #
-      ################################
-      - name: Lint Code Base
-        uses: github/super-linter@v7
+      - name: Super-linter
+        uses: super-linter/super-linter@v9.0.0 # x-release-please-version
         env:
-          VALIDATE_ALL_CODEBASE: false
-          # Go is checked by the go workflow (go vet + gofmt); super-linter's
-          # bundled golangci-lint also predates go.mod's Go version (see the
-          # GO_MODULES note below).
-          VALIDATE_GO: false
-          # Same version-skew story: the bundled golangci-lint (built with
-          # go1.23) cannot even load a config for go.mod's go 1.26, and the
-          # bundled goreleaser predates the `formats` archive schema that
-          # the goreleaser running releases (~> v2) validates fine.
-          VALIDATE_GO_MODULES: false
-          VALIDATE_GO_RELEASER: false
-          # Change to 'master' if your main branch differs
-          DEFAULT_BRANCH: main
+          # To report GitHub Actions status checks
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
