@@ -34,6 +34,16 @@ const (
 	envEmail = "IMAP_EMAIL"
 )
 
+// envLLM* complete the pattern for the optional LLM pass: the endpoint,
+// model and prompt are non-secret, the API key belongs next to the IMAP
+// password in the environment file. Flags win over all four.
+const (
+	envLLMEndpoint = "LLM_ENDPOINT"
+	envLLMModel    = "LLM_MODEL"
+	envLLMAPIKey   = "LLM_API_KEY"
+	envLLMPrompt   = "LLM_PROMPT"
+)
+
 // CommandDaemon is the service mode: watch the configured folders,
 // convert every new Frisenbrief and forward it to the shared inbox.
 const CommandDaemon = "daemon"
@@ -79,6 +89,17 @@ type DaemonOptions struct {
 	// Recipient is the address every converted mail is forwarded to.
 	// Empty derives the target from each mail's own recipient headers.
 	Recipient string
+	// LLMEndpoint and LLMModel turn on the optional LLM pass: every
+	// converted document is sent to the OpenAI-compatible endpoint and
+	// the corrected answer replaces the text when it differs. Both must
+	// be set together; empty disables the pass.
+	LLMEndpoint string
+	LLMModel    string
+	// LLMAPIKey is the optional bearer token for the endpoint.
+	LLMAPIKey string
+	// LLMPrompt overrides the built-in system prompt; empty uses the
+	// default.
+	LLMPrompt string
 	// Folders are the IMAP folders watched for new mail.
 	Folders []string
 	// Interval is how often new mail is polled at the latest; between
@@ -108,6 +129,10 @@ func ParseDaemon(args []string, out io.Writer) (DaemonOptions, error) {
 	fs.StringVar(&opts.Name, "name", "", "display name for the outgoing mails (empty = only the address)")
 	fs.StringVar(&opts.SentTo, "sent-to", "", "address an incoming mail must name to be processed (empty = every mail is processed)")
 	fs.StringVar(&opts.Recipient, "recipient", "", "address the converted mails are sent to (empty = the mail's own recipient address)")
+	fs.StringVar(&opts.LLMEndpoint, "llm-endpoint", "", "base URL of an OpenAI-compatible endpoint for the optional grammar pass, e.g. https://api.openai.com/v1 (alternatively the environment variable "+envLLMEndpoint+")")
+	fs.StringVar(&opts.LLMModel, "llm-model", "", "model identifier for the LLM pass (required with --llm-endpoint) (alternatively the environment variable "+envLLMModel+")")
+	fs.StringVar(&opts.LLMAPIKey, "llm-api-key", "", "API key for the LLM endpoint (alternatively the environment variable "+envLLMAPIKey+")")
+	fs.StringVar(&opts.LLMPrompt, "llm-prompt", "", "system prompt for the LLM pass (empty = built-in default) (alternatively the environment variable "+envLLMPrompt+")")
 	fs.StringVar(&folders, "folders", "INBOX", "IMAP folders to watch (comma-separated)")
 	fs.DurationVar(&opts.Interval, "interval", defaultInterval, "new mail is checked at the latest after this time (e.g. 5m)")
 	fs.IntVar(&opts.SMTPPort, "smtp-port", defaultSMTPPort, "SMTP port of the server (587 with STARTTLS, 465 with implicit TLS)")
@@ -132,6 +157,18 @@ func ParseDaemon(args []string, out io.Writer) (DaemonOptions, error) {
 	if opts.Password == "" {
 		opts.Password = os.Getenv(envPassword)
 	}
+	if opts.LLMEndpoint == "" {
+		opts.LLMEndpoint = os.Getenv(envLLMEndpoint)
+	}
+	if opts.LLMModel == "" {
+		opts.LLMModel = os.Getenv(envLLMModel)
+	}
+	if opts.LLMAPIKey == "" {
+		opts.LLMAPIKey = os.Getenv(envLLMAPIKey)
+	}
+	if opts.LLMPrompt == "" {
+		opts.LLMPrompt = os.Getenv(envLLMPrompt)
+	}
 
 	var missing []string
 	if opts.Host == "" {
@@ -153,6 +190,12 @@ func ParseDaemon(args []string, out io.Writer) (DaemonOptions, error) {
 	}
 	if opts.Interval <= 0 {
 		return DaemonOptions{}, fmt.Errorf("the poll interval must be greater than 0, but is %s", opts.Interval)
+	}
+	// The LLM pass is on only when endpoint and model are both set; one
+	// without the other is a typo and must fail loudly instead of
+	// silently running without a model or silently disabling the pass.
+	if (opts.LLMEndpoint == "") != (opts.LLMModel == "") {
+		return DaemonOptions{}, errors.New("--llm-endpoint and --llm-model must be set together: both enable the LLM pass, neither disables it")
 	}
 	opts.Folders = parseFolders(folders)
 	if len(opts.Folders) == 0 {

@@ -17,6 +17,7 @@ import (
 	"github.com/AVFrisia/frisenbrief-bot/internal/cli"
 	"github.com/AVFrisia/frisenbrief-bot/internal/daemon"
 	"github.com/AVFrisia/frisenbrief-bot/internal/forward"
+	"github.com/AVFrisia/frisenbrief-bot/internal/llm"
 	"github.com/AVFrisia/frisenbrief-bot/internal/state"
 	"github.com/charmbracelet/log"
 )
@@ -78,6 +79,18 @@ func runDaemon(args []string) error {
 	}()
 
 	sender := forward.New(opts.Host, opts.SMTPPort, opts.Email, opts.Password)
+	// The LLM pass is built only when configured; a nil Improver in the
+	// daemon disables it.
+	var improver daemon.Improver
+	if opts.LLMEndpoint != "" {
+		improver = llm.New(llm.Config{
+			Endpoint: opts.LLMEndpoint,
+			Model:    opts.LLMModel,
+			APIKey:   opts.LLMAPIKey,
+			Prompt:   opts.LLMPrompt,
+		})
+		slog.Info("LLM pass enabled", "endpoint", opts.LLMEndpoint, "model", opts.LLMModel)
+	}
 	d := daemon.New(daemon.Options{
 		Host:      opts.Host,
 		Email:     opts.Email,
@@ -85,6 +98,7 @@ func runDaemon(args []string) error {
 		Name:      opts.Name,
 		SentTo:    opts.SentTo,
 		Recipient: opts.Recipient,
+		Improver:  improver,
 		Folders:   opts.Folders,
 		Interval:  opts.Interval,
 		Debug:     opts.Debug,

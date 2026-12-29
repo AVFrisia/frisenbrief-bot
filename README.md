@@ -27,6 +27,14 @@ Usage of frisenbrief-bot daemon:
         mail server (IMAP and SMTP) to use (alternatively the environment variable IMAP_HOST)
   -interval duration
         new mail is checked at the latest after this time (e.g. 5m) (default 5m0s)
+  -llm-api-key string
+        API key for the LLM endpoint (alternatively the environment variable LLM_API_KEY)
+  -llm-endpoint string
+        base URL of an OpenAI-compatible endpoint for the optional grammar pass, e.g. https://api.openai.com/v1 (alternatively the environment variable LLM_ENDPOINT)
+  -llm-model string
+        model identifier for the LLM pass (required with --llm-endpoint) (alternatively the environment variable LLM_MODEL)
+  -llm-prompt string
+        system prompt for the LLM pass (empty = built-in default) (alternatively the environment variable LLM_PROMPT)
   -name string
         display name for the outgoing mails (empty = only the address)
   -password string
@@ -45,7 +53,7 @@ Usage of frisenbrief-bot daemon:
 
 Der Daemon startet auch ohne den Unterbefehl `daemon` (Aufruf ohne Argumente oder nur mit Flags); ein anderes erstes Wort wird abgelehnt.
 
-`--host`, `--email` und `--password` lassen sich auch über `IMAP_HOST`, `IMAP_EMAIL` und `IMAP_PASSWORD` setzen – Flags gewinnen. So landet das Passwort weder in der Shell-History noch in der Prozessliste.
+`--host`, `--email` und `--password` lassen sich auch über `IMAP_HOST`, `IMAP_EMAIL` und `IMAP_PASSWORD` setzen – Flags gewinnen. So landet das Passwort weder in der Shell-History noch in der Prozessliste. Dasselbe gilt für den optionalen LLM-Durchlauf: `LLM_ENDPOINT`, `LLM_MODEL`, `LLM_API_KEY` und `LLM_PROMPT`.
 
 `--sent-to` filtert clientseitig gegen die Empfänger-Kopfzeilen der Mail (To, Cc, Delivered-To, …), unabhängig von der SEARCH-Implementierung des Servers; leer bedeutet, dass jede Mail verarbeitet wird. `--debug` protokolliert alle Filterentscheidungen und den IMAP-Verkehr (Passwort maskiert).
 
@@ -74,7 +82,13 @@ flowchart TD
     DOC --> IND
     TXT --> IND
     PANDOC --> IND
-    IND --> RENDER["forward.Render: Antwort baut auf der Original-Mail auf<br/>(From ist der Bot, Reply-To und In-Reply-To/References kommen aus der Original-Mail)"]
+    IND --> LLM{"llm: Endpoint und Model gesetzt? (--llm-endpoint, --llm-model)"}
+    LLM -->|"nein"| RENDER["forward.Render: Antwort baut auf der Original-Mail auf<br/>(From ist der Bot, Reply-To und In-Reply-To/References kommen aus der Original-Mail)"]
+    LLM -->|"ja"| IMPROVE["llm: Rechtschreibung und Grammatik über die Chat-Completions-API<br/>(Metadaten-Kopfzeile bleibt unangetastet, latexindent formatiert erneut)"]
+    IMPROVE -->|"Fehler: nur Warnung, unveränderter Text"| RENDER
+    IMPROVE -->|"unverändert"| RENDER
+    IMPROVE -->|"geändert"| DIFF["Unified-Diff der Änderungen in den Mailkörper"]
+    DIFF --> RENDER
     TEX -->|"Original-Anhang"| RENDER
     IMG -->|"Original-Anhang"| RENDER
     RENDER --> SMTP["SMTP-Versand an den Empfänger der Original-Mail<br/>(oder der feste recipient), Port 587 mit STARTTLS oder 465 mit TLS"]
@@ -86,6 +100,15 @@ flowchart TD
 - **Erststart und neue Ordner:** Der Daemon beginnt bei _jetzt_ – vorher eingegangene Mails und Mails aus der Zeit, in der er nicht lief, werden nicht nachgereicht.
 - **Versand:** derselbe Server und Account wie der Abruf (SMTP, Port 587 mit STARTTLS bzw. 465 mit implizitem TLS). Die Antwort baut auf der Original-Mail auf (`In-Reply-To`/`References`, `Reply-To`); `--name` setzt einen Anzeigenamen für die Absenderzeile.
 - **Keine Schleifen:** Der Bot beantwortet weder seine eigenen Mails noch Mails mit `Auto-Submitted`-Kopfzeile (RFC 3834, z. B. Abwesenheitsnotizen). Mails ohne verwertbaren Empfänger werden übersprungen und als erledigt markiert.
+
+### Optionaler LLM-Durchlauf
+
+Mit `--llm-endpoint` und `--llm-model` schickt der Bot jedes konvertierte Dokument an einen OpenAI-kompatiblen Chat-Completions-Endpunkt, der Rechtschreibung und Grammatik korrigiert. Ohne beide Flags geschieht nichts. Ein `--llm-api-key` wird als Bearer-Token gesetzt, `--llm-prompt` ersetzt den eingebauten Systemprompt (nur Korrekturen, keine inhaltlichen Änderungen, nur das Dokument als Antwort).
+
+- Die Metadaten-Kopfzeile (`% Von:`/`% Betreff:`) wird vor dem Request entfernt und unverändert wieder angehängt; das Modell sieht sie nie.
+- Schlägt der Endpunkt fehl (Netzwerk, Fehlercode, abgeschnittene Antwort), warnt der Bot und hängt den unveränderten Text an – dieselbe Nachsicht wie bei einem fehlenden `latexindent`.
+- Hat das Modell geändert, zeigt der Mailkörper je geänderter Datei einen Unified-Diff; ohne Änderungen bleibt der Körper unverändert.
+- Achtung: Die Anhänge verlassen damit den eigenen Mailserver – den Endpunkt entsprechend vertrauenswürdig wählen.
 
 ### Als systemd-Dienst installieren
 
@@ -127,7 +150,7 @@ services.frisenbrief-bot = {
 };
 ```
 
-`environmentFile` ist Pflicht (Format wie oben). Die übrigen Optionen (`name`, `sentTo`, `recipient`, `folders`, `interval`, `smtpPort`, `statePath`, `debug`, `extraOptions`) entsprechen den Daemon-Flags. Das Modul legt die Konverter (`pandoc`, `antiword`, `pdftotext`, `latexindent`) auf den Dienst-PATH.
+`environmentFile` ist Pflicht (Format wie oben). Die übrigen Optionen (`name`, `sentTo`, `recipient`, `llmEndpoint`, `llmModel`, `llmPrompt`, `folders`, `interval`, `smtpPort`, `statePath`, `debug`, `extraOptions`) entsprechen den Daemon-Flags. Das Modul legt die Konverter (`pandoc`, `antiword`, `pdftotext`, `latexindent`) auf den Dienst-PATH.
 
 Das Paket gibt es auch ohne Modul: `nix build github:AVFrisia/frisenbrief-bot#frisenbrief-bot`.
 

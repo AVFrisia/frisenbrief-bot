@@ -217,3 +217,50 @@ func TestParseDaemonVersion(t *testing.T) {
 		t.Errorf("err = %v, want ErrVersion", err)
 	}
 }
+
+// TestParseDaemonLLMEnvironment checks the LLM env fallbacks: endpoint,
+// model, key and prompt all come from the environment, and a flag wins.
+func TestParseDaemonLLMEnvironment(t *testing.T) {
+	t.Setenv(envLLMEndpoint, "https://llm.example.org/v1")
+	t.Setenv(envLLMModel, "test-model")
+	t.Setenv(envLLMAPIKey, "aus-der-umgebung")
+	t.Setenv(envLLMPrompt, "Korrigiere den Text.")
+
+	opts, err := ParseDaemon(daemonArgs(), &strings.Builder{})
+	if err != nil {
+		t.Fatalf("ParseDaemon: %v", err)
+	}
+	if opts.LLMEndpoint != "https://llm.example.org/v1" || opts.LLMModel != "test-model" ||
+		opts.LLMAPIKey != "aus-der-umgebung" || opts.LLMPrompt != "Korrigiere den Text." {
+		t.Errorf("LLM env values not used: %+v", opts)
+	}
+
+	// Flags win over the environment.
+	opts, err = ParseDaemon(daemonArgs("--llm-endpoint", "https://flag.example.org/v1"), &strings.Builder{})
+	if err != nil {
+		t.Fatalf("ParseDaemon: %v", err)
+	}
+	if opts.LLMEndpoint != "https://flag.example.org/v1" {
+		t.Errorf("LLMEndpoint = %q, want the flag to win over the env", opts.LLMEndpoint)
+	}
+}
+
+// TestParseDaemonLLMNeedsEndpointAndModel checks the pair rule: the pass
+// is off when neither is set, and one without the other is an error.
+func TestParseDaemonLLMNeedsEndpointAndModel(t *testing.T) {
+	t.Setenv(envLLMEndpoint, "")
+	t.Setenv(envLLMModel, "")
+
+	if _, err := ParseDaemon(daemonArgs(), &strings.Builder{}); err != nil {
+		t.Errorf("ParseDaemon without LLM flags failed: %v", err)
+	}
+	if _, err := ParseDaemon(daemonArgs("--llm-endpoint", "https://llm.example.org/v1", "--llm-model", "m"), &strings.Builder{}); err != nil {
+		t.Errorf("ParseDaemon with both LLM flags failed: %v", err)
+	}
+	if _, err := ParseDaemon(daemonArgs("--llm-endpoint", "https://llm.example.org/v1"), &strings.Builder{}); err == nil {
+		t.Error("--llm-endpoint without --llm-model was accepted")
+	}
+	if _, err := ParseDaemon(daemonArgs("--llm-model", "m"), &strings.Builder{}); err == nil {
+		t.Error("--llm-model without --llm-endpoint was accepted")
+	}
+}

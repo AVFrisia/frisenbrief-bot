@@ -4,7 +4,7 @@ Notes for AI coding agents working on this repository.
 
 ## Project
 
-Frisenbrief-Bot watches IMAP folders and converts the attachments of every new mail to LaTeX, then answers the mail with the originals plus the converted files. It has a single mode: the daemon
+Frisenbrief-Bot watches IMAP folders and converts the attachments of every new mail to LaTeX — optionally corrected for grammar and spelling by an LLM — then answers the mail with the originals plus the converted files. It has a single mode: the daemon
 (`internal/daemon` watches the configured folders with one persistent IMAP connection each (`internal/fetch` session: incremental UID fetch + IMAP IDLE with poll fallback), converts in memory via `process.Convert`, and answers every new mail via `internal/forward` (SMTP, same host and credentials as IMAP).
 Without `--recipient` each mail is answered on the address its own recipient headers name (To first, then Cc, Resent-To, Delivered-To, X-Original-To — `fetch.Message.Recipients`, assembled in that order), so a bot on a group inbox answers exactly the group inbox the sender used; `--recipient` forces one fixed target.
 `--sent-to` is an optional recipient filter, empty by default (every mail is processed).
@@ -31,6 +31,7 @@ Breaking changes get `!` before the colon or a `BREAKING CHANGE:` footer (`feat!
   but only extensions that `pandoc --list-input-formats` reports. Common image formats are skipped before conversion via `convert.IsImage` (`internal/process`): they are never decoded, only forwarded as originals, and logged at Debug level.
   Pandoc's output is already LaTeX and must NOT be run through the escaper again (there is a regression test for this).
 - A missing or failing `latexindent` is only a warning, never an error (`internal/touchup`).
+- The optional LLM pass (`internal/llm`, on only when `--llm-endpoint` and `--llm-model` are set together — the CLI rejects a lone one) is fail-open like `latexindent`: an endpoint failure only warns and the un-improved text is forwarded. The `% Von:`/`% Betreff:` metadata header is stripped before the request and re-attached unchanged, the answer is re-formatted with `latexindent`, and the unified diff in the mail body appears iff the final text differs (`aymanbagabas/go-udiff`, the importable copy of the Go language server's `x/tools/internal/diff`: `Unified` returns the empty string iff the texts are equal). Line endings are normalized before diffing, so a trailing-newline-only change is no change.
 - The `--sent-to` filter is applied client-side after fetching headers (To, Cc, Bcc, Resent-To, Delivered-To, X-Original-To), deliberately not via IMAP SEARCH — server behavior varies and filter decisions must show up in the `--debug` log. Don't replace it with a server-side search. An empty `--sent-to` disables the recipient check (the daemon default: every mail is processed).
 - The daemon must never answer its own mails: `forward.Render` stamps `Auto-Submitted: auto-generated` (RFC 3834) on every outgoing mail, and `daemon.skipReason` skips mails whose sender equals the bot account or that carry `Auto-Submitted` — a reply landing back in a watched folder would otherwise be answered forever.
   A mail with no usable recipient (and no `--recipient`) is skipped and counts as decided, like attachment-less mails.
