@@ -87,7 +87,7 @@ flowchart TD
     LLM -->|"ja"| IMPROVE["llm: Rechtschreibung und Grammatik über die Chat-Completions-API<br/>(Metadaten-Kopfzeile bleibt unangetastet, latexindent formatiert erneut)"]
     IMPROVE -->|"Fehler: nur Warnung, unveränderter Text"| RENDER
     IMPROVE -->|"unverändert"| RENDER
-    IMPROVE -->|"geändert"| DIFF["Unified-Diff der Änderungen in den Mailkörper"]
+    IMPROVE -->|"geändert"| DIFF["Geänderte Datei erhält die Kopfzeilennotiz '% Processed by Modell' und der Unified-Diff wandert in den Mailkörper"]
     DIFF --> RENDER
     TEX -->|"Original-Anhang"| RENDER
     IMG -->|"Original-Anhang"| RENDER
@@ -106,6 +106,7 @@ flowchart TD
 Mit `--llm-endpoint` und `--llm-model` schickt der Bot jedes konvertierte Dokument an einen OpenAI-kompatiblen Chat-Completions-Endpunkt, der Rechtschreibung und Grammatik korrigiert. Ohne beide Flags geschieht nichts. Ein `--llm-api-key` wird als Bearer-Token gesetzt, `--llm-prompt` ersetzt den eingebauten Systemprompt (nur Korrekturen, keine inhaltlichen Änderungen, nur das Dokument als Antwort).
 
 - Die Metadaten-Kopfzeile (`% Von:`/`% Betreff:`) wird vor dem Request entfernt und unverändert wieder angehängt; das Modell sieht sie nie.
+- Hat das Modell geändert, trägt die Datei unter der Metadaten-Kopfzeile die Zeile `% Processed by <Modell>`; unveränderte Dateien bleiben ohne Vermerk.
 - Schlägt der Endpunkt fehl (Netzwerk, Fehlercode, abgeschnittene Antwort), warnt der Bot und hängt den unveränderten Text an – dieselbe Nachsicht wie bei einem fehlenden `latexindent`.
 - Hat das Modell geändert, zeigt der Mailkörper je geänderter Datei einen Unified-Diff; ohne Änderungen bleibt der Körper unverändert.
 - Achtung: Die Anhänge verlassen damit den eigenen Mailserver – den Endpunkt entsprechend vertrauenswürdig wählen.

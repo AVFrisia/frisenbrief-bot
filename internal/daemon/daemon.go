@@ -64,6 +64,10 @@ type Options struct {
 	// Improver polishes every converted document with an LLM; the mail
 	// body then shows a diff of what changed. Nil disables the pass.
 	Improver Improver
+	// LLMModel names the model in the "% Processed by" notice stamped
+	// under the metadata header of changed files; empty suppresses the
+	// notice.
+	LLMModel string
 	// Folders are the IMAP folders watched for new mail.
 	Folders []string
 	// Interval is how often new mail is polled at the latest; between
@@ -300,6 +304,13 @@ func (d *Daemon) polish(ctx context.Context, files []process.Converted) []string
 		if normalize(before) == normalize(string(after)) {
 			slog.Debug("the LLM pass left the text unchanged", "file", file.Name)
 			continue
+		}
+		// The model changed the text: mark the finished file so the
+		// editors see which model corrected it — the notice line is
+		// part of the diff below. Stamping runs after the last
+		// latexindent pass, so the notice is never reformatted away.
+		if d.opts.LLMModel != "" {
+			after = process.Stamp(after, d.opts.LLMModel)
 		}
 		slog.Info("the LLM pass changed the text", "file", file.Name)
 		files[i].Content = after

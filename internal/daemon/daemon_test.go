@@ -345,6 +345,7 @@ func TestForwardShowsDiffWhenImproved(t *testing.T) {
 	d, _ := newTestDaemon(t, Options{
 		Recipient: "frisenbrief@avfrisia.de",
 		Improver:  &fakeImprover{edit: func(s string) string { return s + "\nKorrigiert." }},
+		LLMModel:  "test-model",
 	}, sender)
 
 	if err := d.forward(context.Background(), msg, "frisenbrief@avfrisia.de"); err != nil {
@@ -366,24 +367,31 @@ func TestForwardShowsDiffWhenImproved(t *testing.T) {
 	if !strings.Contains(mail.Body, "@@ ") {
 		t.Errorf("body does not carry a unified diff header: %q", mail.Body)
 	}
-	// The attached .tex file is the improved text, metadata first.
+	if !strings.Contains(mail.Body, "+% Processed by test-model") {
+		t.Errorf("body does not show the processed-by notice: %q", mail.Body)
+	}
+	// The attached .tex file is the improved text, metadata and the
+	// processed-by notice first.
 	tex := attachmentOf(mail, "notizen.tex")
 	if !strings.Contains(string(tex.Content), "Korrigiert.") {
 		t.Errorf("the attached file does not carry the improved text: %q", tex.Content)
 	}
-	if !strings.HasPrefix(string(tex.Content), "% Von: Erika Musterfrau\r\n") {
-		t.Errorf("the metadata header did not survive the LLM pass: %q", string(tex.Content[:64]))
+	if !strings.HasPrefix(string(tex.Content),
+		"% Von: Erika Musterfrau\r\n% Betreff: Wattbericht 3\r\n% Processed by test-model\r\n") {
+		t.Errorf("the metadata header and notice did not survive the LLM pass: %q", string(tex.Content[:96]))
 	}
 }
 
 // TestForwardOmitsDiffWithoutLLMChanges checks the iff rule: when the
-// LLM changes nothing, the body stays exactly as it was before.
+// LLM changes nothing, the body stays exactly as it was before and the
+// file is not stamped either.
 func TestForwardOmitsDiffWithoutLLMChanges(t *testing.T) {
 	msg := frisenbrief(3)
 	sender := newFakeSender()
 	d, _ := newTestDaemon(t, Options{
 		Recipient: "frisenbrief@avfrisia.de",
 		Improver:  &fakeImprover{},
+		LLMModel:  "test-model",
 	}, sender)
 
 	if err := d.forward(context.Background(), msg, "frisenbrief@avfrisia.de"); err != nil {
@@ -392,6 +400,9 @@ func TestForwardOmitsDiffWithoutLLMChanges(t *testing.T) {
 	mail := sender.mails[0]
 	if strings.Contains(mail.Body, "Grammar and spelling") || strings.Contains(mail.Body, "--- ") {
 		t.Errorf("an unchanged text produced a diff section: %q", mail.Body)
+	}
+	if strings.Contains(string(attachmentOf(mail, "notizen.tex").Content), "Processed by") {
+		t.Errorf("an unchanged text was stamped anyway")
 	}
 }
 
@@ -404,6 +415,7 @@ func TestForwardKeepsOriginalTextOnLLMFailure(t *testing.T) {
 	d, _ := newTestDaemon(t, Options{
 		Recipient: "frisenbrief@avfrisia.de",
 		Improver:  &fakeImprover{err: errors.New("endpoint down")},
+		LLMModel:  "test-model",
 	}, sender)
 
 	if err := d.forward(context.Background(), msg, "frisenbrief@avfrisia.de"); err != nil {
@@ -418,6 +430,9 @@ func TestForwardKeepsOriginalTextOnLLMFailure(t *testing.T) {
 	}
 	if strings.Contains(string(attachmentOf(mail, "notizen.tex").Content), "Korrigiert.") {
 		t.Errorf("the failed pass changed the attachment anyway")
+	}
+	if strings.Contains(string(attachmentOf(mail, "notizen.tex").Content), "Processed by") {
+		t.Errorf("the failed pass stamped the attachment anyway")
 	}
 }
 

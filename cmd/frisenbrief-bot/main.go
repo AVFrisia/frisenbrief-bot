@@ -99,6 +99,7 @@ func runDaemon(args []string) error {
 		SentTo:    opts.SentTo,
 		Recipient: opts.Recipient,
 		Improver:  improver,
+		LLMModel:  opts.LLMModel,
 		Folders:   opts.Folders,
 		Interval:  opts.Interval,
 		Debug:     opts.Debug,

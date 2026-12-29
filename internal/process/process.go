@@ -4,7 +4,7 @@
 package process
 
 import (
-	"fmt"
+	"bytes"
 	"log/slog"
 	"os"
 	"path/filepath"
@@ -74,11 +74,39 @@ func Touchup(name string, latex []byte) []byte {
 	return formatted
 }
 
+// betreffMarker is the last line of the metadata header; Stamp inserts
+// its notice under it.
+const betreffMarker = "% Betreff: "
+
 // header is the metadata comment prepended to every converted file. Line
 // breaks in the metadata are flattened so a header value cannot inject
 // further LaTeX comment lines.
 func header(msg *fetch.Message) string {
-	return fmt.Sprintf("%% Von: %s\r\n%% Betreff: %s\r\n", flatten(msg.Sender), flatten(msg.Subject))
+	return "% Von: " + flatten(msg.Sender) + "\r\n" +
+		betreffMarker + flatten(msg.Subject) + "\r\n"
+}
+
+// Stamp marks a converted file as processed by the named model: the
+// notice comment is inserted under the metadata header, so the finished
+// LaTeX records which model corrected it. content must be a file
+// Convert produced — the header values carry no line breaks, so the
+// line following the Betreff marker ends the header. Content without
+// the header gets the notice prepended instead.
+func Stamp(content []byte, model string) []byte {
+	notice := []byte("% Processed by " + flatten(model) + "\r\n")
+	if i := bytes.Index(content, []byte(betreffMarker)); i >= 0 {
+		if j := bytes.Index(content[i:], []byte("\r\n")); j >= 0 {
+			at := i + j + len("\r\n")
+			stamped := make([]byte, 0, len(content)+len(notice))
+			stamped = append(stamped, content[:at]...)
+			stamped = append(stamped, notice...)
+			return append(stamped, content[at:]...)
+		}
+	}
+	// No header in sight: the notice still goes on top so it is seen.
+	out := make([]byte, 0, len(notice)+len(content))
+	out = append(out, notice...)
+	return append(out, content...)
 }
 
 // flatten replaces line breaks with spaces.
