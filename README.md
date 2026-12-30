@@ -79,9 +79,9 @@ flowchart TD
     FILTER -->|"ja: keine Anhänge, Körper trägt mindestens body-min-words Wörter"| BODY["process.ConvertBody: Mailkörper als Beitrag<br/>(HTML-Teil bevorzugt, sonst Plain-Text)"]
     CONV --> IMG["Bilder: nicht dekodieren, Original weiterleiten"]
     CONV --> TEX[".tex: unverändert"]
-    CONV --> PDF[".pdf: pdftotext"]
-    CONV --> DOC[".doc: antiword"]
-    CONV --> TXT[".txt: Zeichensatzerkennung und LaTeX-Escaping"]
+    CONV --> PDF[".pdf: pdftotext, dann pandoc (Markdown-Leser)"]
+    CONV --> DOC[".doc: antiword, dann pandoc (Markdown-Leser)"]
+    CONV --> TXT[".txt: Zeichensatzerkennung, dann pandoc (Markdown-Leser)"]
     CONV --> PANDOC["übrige Endungen (docx, odt, rtf, html, md, …): pandoc"]
     PDF --> LLM{"llm: Endpoint und Model gesetzt? (--llm-endpoint, --llm-model)"}
     DOC --> LLM
@@ -167,15 +167,17 @@ Das Paket gibt es auch ohne Modul: `nix build github:AVFrisia/frisenbrief-bot#fr
 
 ## Konvertierung
 
-| Dateityp                                   | Werkzeug                                                   |
-| ------------------------------------------ | ---------------------------------------------------------- |
-| `.docx`, `.odt`, `.rtf`, `.html`, `.md`, … | [pandoc](https://pandoc.org)                               |
-| `.tex`                                     | unverändert übernommen                                     |
-| `.txt`                                     | Zeichensatzerkennung (Windows-1252 & Co.) + LaTeX-Escaping |
-| `.pdf`                                     | `pdftotext` (poppler-utils)                                |
-| alte `.doc`                                | `antiword`                                                 |
+| Dateityp                                   | Werkzeug                                                                 |
+| ------------------------------------------ | ------------------------------------------------------------------------ |
+| `.docx`, `.odt`, `.rtf`, `.html`, `.md`, … | [pandoc](https://pandoc.org)                                             |
+| `.tex`                                     | unverändert übernommen                                                     |
+| `.txt`                                     | Zeichensatzerkennung (Windows-1252 & Co.), dann pandoc (Markdown-Leser) |
+| `.pdf`                                     | `pdftotext` (poppler-utils), dann pandoc (Markdown-Leser)                 |
+| alte `.doc`                                | `antiword`, dann pandoc (Markdown-Leser)                                  |
 
 Die Ausgabe wird zusammen mit den Original-Anhängen der Mail geantwortet. Anhänge ohne passenden Konverter gehen als Original weiter; in Word-/PDF-Dateien eingebettete Bilder werden nicht extrahiert.
+
+Die Klartext-Routen (`.txt`, `.pdf`, `.doc` sowie der Mailkörper ohne Anhänge) laufen zusätzlich durch den pandoc-Markdown-Leser: hart umbrochene Zeilen werden zu Absätzen zusammengefasst und neu umbrochen, Aufzählungszeichen (`•` & Co.) werden zu echten Listen, und das Escaping übernimmt pandocs LaTeX-Schreiber. Die Rekonstruktion ist heuristisch – Überschriften bleiben gewöhnliche Absätze, weil die Schriftinformation im Klartext verloren ist, und gescannte PDFs enthalten gar keinen Text. Für solche Fälle wäre [Docling](https://docling.org) (MIT) die Option der Wahl; der Bot unterstützt es derzeit nicht.
 
 ## In Docker ausführen
 
