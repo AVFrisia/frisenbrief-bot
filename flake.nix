@@ -113,6 +113,8 @@
                       llmEndpoint = "https://llm.example.org/v1";
                       llmModel = "test-model";
                       llmPrompt = "Fix spelling.";
+                      llmReasoningEffort = "low";
+                      llmMaxTokens = 4096;
                       folders = [ "INBOX" "Frisenbrief" ];
                       interval = "90s";
                       smtpPort = 465;
@@ -135,6 +137,8 @@
                 grep -q 'ExecStart=.*--llm-endpoint=https://llm.example.org/v1' "$unit"
                 grep -q 'ExecStart=.*--llm-model=test-model' "$unit"
                 grep -q 'ExecStart=.*--llm-prompt=Fix' "$unit"
+                grep -q 'ExecStart=.*--llm-reasoning-effort=low' "$unit"
+                grep -q 'ExecStart=.*--llm-max-tokens=4096' "$unit"
                 grep -q 'ExecStart=.*--folders=INBOX,Frisenbrief' "$unit"
                 grep -q 'ExecStart=.*--interval=90s' "$unit"
                 grep -q 'ExecStart=.*--smtp-port=465' "$unit"

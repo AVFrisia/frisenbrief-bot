@@ -33,8 +33,11 @@ const DefaultPrompt = "You are a careful copy editor for newsletter articles wri
 
 // DefaultTimeout bounds one chat-completions request. A hung inference
 // server must not stall a mail indefinitely; the daemon keeps going with
-// the original text when the request fails.
-const DefaultTimeout = 2 * time.Minute
+// the original text when the request fails. Reasoning models make the
+// duration of one request wildly unpredictable — identical requests
+// through one endpoint took 20 s and over 4 minutes — so the bound is
+// generous; the endpoint's own server-side limit fires first anyway.
+const DefaultTimeout = 10 * time.Minute
 
 // Config configures a Client.
 type Config struct {
@@ -51,14 +54,26 @@ type Config struct {
 	Prompt string
 	// Timeout bounds one request; 0 selects DefaultTimeout.
 	Timeout time.Duration
+	// ReasoningEffort controls how much a reasoning model thinks before
+	// it answers ("none", "low", "high", … — the supported values depend
+	// on the endpoint and model). Empty sends nothing and leaves the
+	// server default in place, which can be expensive: reasoning tokens
+	// bill as output tokens and stretch the request duration.
+	ReasoningEffort string
+	// MaxTokens caps the completion at this many tokens, reasoning
+	// tokens included where the endpoint counts them; 0 sends nothing
+	// and leaves the server default in place.
+	MaxTokens int
 }
 
 // Client talks to one OpenAI-compatible endpoint.
 type Client struct {
-	endpoint string
-	client   *openai.Client
-	model    string
-	prompt   string
+	endpoint        string
+	client          *openai.Client
+	model           string
+	prompt          string
+	reasoningEffort string
+	maxTokens       int
 }
 
 // New builds a client for cfg.
@@ -75,10 +90,12 @@ func New(cfg Config) *Client {
 	// server must not stall a mail indefinitely.
 	config.HTTPClient = &http.Client{Timeout: cfg.Timeout}
 	return &Client{
-		endpoint: cfg.Endpoint,
-		client:   openai.NewClientWithConfig(config),
-		model:    cfg.Model,
-		prompt:   cfg.Prompt,
+		endpoint:        cfg.Endpoint,
+		client:          openai.NewClientWithConfig(config),
+		model:           cfg.Model,
+		prompt:          cfg.Prompt,
+		reasoningEffort: cfg.ReasoningEffort,
+		maxTokens:       cfg.MaxTokens,
 	}
 }
 
@@ -101,6 +118,10 @@ func (c *Client) Improve(ctx context.Context, latex []byte) (string, error) {
 			{Role: openai.ChatMessageRoleSystem, Content: c.prompt},
 			{Role: openai.ChatMessageRoleUser, Content: string(latex)},
 		},
+		// Both fields are omitempty in the SDK: an empty effort and a
+		// zero cap leave the request exactly as before.
+		ReasoningEffort: c.reasoningEffort,
+		MaxTokens:       c.maxTokens,
 	})
 	if err != nil {
 		return "", fmt.Errorf("the LLM request to %s failed: %w", c.endpoint, err)
@@ -122,8 +143,28 @@ func (c *Client) Improve(ctx context.Context, latex []byte) (string, error) {
 	if text == "" {
 		return "", errors.New("the LLM endpoint returned an empty answer")
 	}
+	// Some endpoints end a generation early but report a regular stop
+	// instead of "length" — observed with a reasoning model that cut a
+	// long document off mid-word. A copy edit never removes content, so
+	// an answer much shorter than the document is treated as the
+	// truncation it must be, and the original text is kept.
+	if missing := len(latex) - len(text); missing > minTruncatedBytes && float64(missing)/float64(len(latex)) > maxAnswerShrink {
+		return "", fmt.Errorf("the LLM answer is %.0f%% shorter than the document and looks truncated", 100*float64(missing)/float64(len(latex)))
+	}
 	return text, nil
 }
+
+// maxAnswerShrink is the share of length an accepted answer may fall
+// short of the document by. Honest copy edits stay within a few percent
+// (fixed typos shrink, the whitespace is preserved), while the observed
+// truncation lost about 9% of the document. The threshold sits above
+// the honest range and below the shortest truncation seen in practice.
+const maxAnswerShrink = 0.05
+
+// minTruncatedBytes keeps the ratio check away from short documents,
+// where a five-percent deficit is a couple of bytes of noise: a
+// truncation always loses at least a sentence.
+const minTruncatedBytes = 200
 
 // stripFences removes a markdown code fence some models wrap their
 // answer in even when told not to, and the surrounding whitespace.

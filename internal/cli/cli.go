@@ -9,6 +9,7 @@ import (
 	"io"
 	"net/url"
 	"os"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -36,13 +37,16 @@ const (
 )
 
 // envLLM* complete the pattern for the optional LLM pass: the endpoint,
-// model and prompt are non-secret, the API key belongs next to the IMAP
-// password in the environment file. Flags win over all four.
+// model, prompt and tuning knobs are non-secret, the API key belongs
+// next to the IMAP password in the environment file. Flags win over all
+// of them.
 const (
-	envLLMEndpoint = "LLM_ENDPOINT"
-	envLLMModel    = "LLM_MODEL"
-	envLLMAPIKey   = "LLM_API_KEY"
-	envLLMPrompt   = "LLM_PROMPT"
+	envLLMEndpoint        = "LLM_ENDPOINT"
+	envLLMModel           = "LLM_MODEL"
+	envLLMAPIKey          = "LLM_API_KEY"
+	envLLMPrompt          = "LLM_PROMPT"
+	envLLMReasoningEffort = "LLM_REASONING_EFFORT"
+	envLLMMaxTokens       = "LLM_MAX_TOKENS"
 )
 
 // CommandDaemon is the service mode: watch the configured folders,
@@ -107,6 +111,13 @@ type DaemonOptions struct {
 	// LLMPrompt overrides the built-in system prompt; empty uses the
 	// default.
 	LLMPrompt string
+	// LLMReasoningEffort is passed to the endpoint as reasoning_effort;
+	// empty sends nothing and leaves the server default in place. The
+	// supported values depend on the model.
+	LLMReasoningEffort string
+	// LLMMaxTokens caps the completion in tokens, reasoning tokens
+	// included where the endpoint counts them; 0 sends nothing.
+	LLMMaxTokens int
 	// Folders are the IMAP folders watched for new mail.
 	Folders []string
 	// Interval is how often new mail is polled at the latest; between
@@ -141,6 +152,8 @@ func ParseDaemon(args []string, out io.Writer) (DaemonOptions, error) {
 	fs.StringVar(&opts.LLMModel, "llm-model", "", "model identifier for the LLM pass (required with --llm-endpoint) (alternatively the environment variable "+envLLMModel+")")
 	fs.StringVar(&opts.LLMAPIKey, "llm-api-key", "", "API key for the LLM endpoint (alternatively the environment variable "+envLLMAPIKey+")")
 	fs.StringVar(&opts.LLMPrompt, "llm-prompt", "", "system prompt for the LLM pass (empty = built-in default) (alternatively the environment variable "+envLLMPrompt+")")
+	fs.StringVar(&opts.LLMReasoningEffort, "llm-reasoning-effort", "", "reasoning effort for the LLM pass, e.g. none, low or high (empty = server default; on reasoning models the default can be expensive) (alternatively the environment variable "+envLLMReasoningEffort+")")
+	fs.IntVar(&opts.LLMMaxTokens, "llm-max-tokens", 0, "token cap for the LLM answer, reasoning tokens included (0 = server default; OpenAI reasoning models reject a cap) (alternatively the environment variable "+envLLMMaxTokens+")")
 	fs.StringVar(&folders, "folders", "INBOX", "IMAP folders to watch (comma-separated)")
 	fs.DurationVar(&opts.Interval, "interval", defaultInterval, "new mail is checked at the latest after this time (e.g. 5m)")
 	fs.IntVar(&opts.SMTPPort, "smtp-port", defaultSMTPPort, "SMTP port of the server (587 with STARTTLS, 465 with implicit TLS)")
@@ -155,6 +168,12 @@ func ParseDaemon(args []string, out io.Writer) (DaemonOptions, error) {
 		_, _ = fmt.Fprintf(out, "frisenbrief-bot %s\n", Version)
 		return DaemonOptions{}, ErrVersion
 	}
+
+	// Explicitly passed flags win over the environment file, including
+	// an explicitly passed zero: for the token cap, zero is a meaning
+	// ("server default"), not an unset value.
+	set := map[string]bool{}
+	fs.Visit(func(f *flag.Flag) { set[f.Name] = true })
 
 	if opts.Host == "" {
 		opts.Host = os.Getenv(envHost)
@@ -176,6 +195,18 @@ func ParseDaemon(args []string, out io.Writer) (DaemonOptions, error) {
 	}
 	if opts.LLMPrompt == "" {
 		opts.LLMPrompt = os.Getenv(envLLMPrompt)
+	}
+	if opts.LLMReasoningEffort == "" {
+		opts.LLMReasoningEffort = os.Getenv(envLLMReasoningEffort)
+	}
+	if !set["llm-max-tokens"] && opts.LLMMaxTokens == 0 {
+		if v := os.Getenv(envLLMMaxTokens); v != "" {
+			n, err := strconv.Atoi(v)
+			if err != nil {
+				return DaemonOptions{}, fmt.Errorf("%s must be a number of tokens, but is %q", envLLMMaxTokens, v)
+			}
+			opts.LLMMaxTokens = n
+		}
 	}
 
 	var missing []string
@@ -203,6 +234,11 @@ func ParseDaemon(args []string, out io.Writer) (DaemonOptions, error) {
 	// positive number enables it.
 	if opts.BodyMinWords < 0 {
 		return DaemonOptions{}, fmt.Errorf("the body word threshold must not be negative, but is %d", opts.BodyMinWords)
+	}
+	// A negative token cap is a typo: 0 leaves the server default in
+	// place, a positive number caps the completion.
+	if opts.LLMMaxTokens < 0 {
+		return DaemonOptions{}, fmt.Errorf("the LLM token cap must not be negative, but is %d", opts.LLMMaxTokens)
 	}
 	// The LLM pass is on only when endpoint and model are both set; one
 	// without the other is a typo and must fail loudly instead of

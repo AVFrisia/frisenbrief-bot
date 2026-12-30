@@ -84,12 +84,15 @@ func runDaemon(args []string) error {
 	var improver daemon.Improver
 	if opts.LLMEndpoint != "" {
 		improver = llm.New(llm.Config{
-			Endpoint: opts.LLMEndpoint,
-			Model:    opts.LLMModel,
-			APIKey:   opts.LLMAPIKey,
-			Prompt:   opts.LLMPrompt,
+			Endpoint:        opts.LLMEndpoint,
+			Model:           opts.LLMModel,
+			APIKey:          opts.LLMAPIKey,
+			Prompt:          opts.LLMPrompt,
+			ReasoningEffort: opts.LLMReasoningEffort,
+			MaxTokens:       opts.LLMMaxTokens,
 		})
-		slog.Info("LLM pass enabled", "endpoint", opts.LLMEndpoint, "model", opts.LLMModel)
+		slog.Info("LLM pass enabled", "endpoint", opts.LLMEndpoint, "model", opts.LLMModel,
+			"reasoning-effort", opts.LLMReasoningEffort, "max-tokens", opts.LLMMaxTokens)
 	}
 	d := daemon.New(daemon.Options{
 		Host:         opts.Host,

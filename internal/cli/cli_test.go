@@ -271,29 +271,59 @@ func TestParseDaemonVersion(t *testing.T) {
 }
 
 // TestParseDaemonLLMEnvironment checks the LLM env fallbacks: endpoint,
-// model, key and prompt all come from the environment, and a flag wins.
+// model, key, prompt and the tuning knobs all come from the environment,
+// and a flag wins.
 func TestParseDaemonLLMEnvironment(t *testing.T) {
 	t.Setenv(envLLMEndpoint, "https://llm.example.org/v1")
 	t.Setenv(envLLMModel, "test-model")
 	t.Setenv(envLLMAPIKey, "aus-der-umgebung")
 	t.Setenv(envLLMPrompt, "Korrigiere den Text.")
+	t.Setenv(envLLMReasoningEffort, "low")
+	t.Setenv(envLLMMaxTokens, "4096")
 
 	opts, err := ParseDaemon(daemonArgs(), &strings.Builder{})
 	if err != nil {
 		t.Fatalf("ParseDaemon: %v", err)
 	}
 	if opts.LLMEndpoint != "https://llm.example.org/v1" || opts.LLMModel != "test-model" ||
-		opts.LLMAPIKey != "aus-der-umgebung" || opts.LLMPrompt != "Korrigiere den Text." {
+		opts.LLMAPIKey != "aus-der-umgebung" || opts.LLMPrompt != "Korrigiere den Text." ||
+		opts.LLMReasoningEffort != "low" || opts.LLMMaxTokens != 4096 {
 		t.Errorf("LLM env values not used: %+v", opts)
 	}
 
 	// Flags win over the environment.
-	opts, err = ParseDaemon(daemonArgs("--llm-endpoint", "https://flag.example.org/v1"), &strings.Builder{})
+	opts, err = ParseDaemon(daemonArgs("--llm-endpoint", "https://flag.example.org/v1", "--llm-max-tokens", "2048"), &strings.Builder{})
 	if err != nil {
 		t.Fatalf("ParseDaemon: %v", err)
 	}
 	if opts.LLMEndpoint != "https://flag.example.org/v1" {
 		t.Errorf("LLMEndpoint = %q, want the flag to win over the env", opts.LLMEndpoint)
+	}
+	if opts.LLMMaxTokens != 2048 {
+		t.Errorf("LLMMaxTokens = %d, want the flag to win over the env", opts.LLMMaxTokens)
+	}
+
+	// An explicitly passed zero cap means "server default" and beats the
+	// environment like any other flag value.
+	opts, err = ParseDaemon(daemonArgs("--llm-max-tokens", "0"), &strings.Builder{})
+	if err != nil {
+		t.Fatalf("ParseDaemon: %v", err)
+	}
+	if opts.LLMMaxTokens != 0 {
+		t.Errorf("LLMMaxTokens = %d, want the explicit zero to win over the env", opts.LLMMaxTokens)
+	}
+}
+
+// TestParseDaemonRejectsBadLLMTuning checks the tuning knobs: a negative
+// token cap is a typo, and a non-numeric LLM_MAX_TOKENS must fail
+// loudly instead of being ignored.
+func TestParseDaemonRejectsBadLLMTuning(t *testing.T) {
+	if _, err := ParseDaemon(daemonArgs("--llm-max-tokens", "-5"), &strings.Builder{}); err == nil {
+		t.Error("a negative --llm-max-tokens was accepted")
+	}
+	t.Setenv(envLLMMaxTokens, "viele")
+	if _, err := ParseDaemon(daemonArgs(), &strings.Builder{}); err == nil || !strings.Contains(err.Error(), envLLMMaxTokens) {
+		t.Errorf("ParseDaemon with a non-numeric %s = %v, want an error naming it", envLLMMaxTokens, err)
 	}
 }
 
