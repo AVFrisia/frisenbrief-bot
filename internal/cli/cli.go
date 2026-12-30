@@ -7,6 +7,7 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"net/url"
 	"os"
 	"strings"
 	"time"
@@ -196,6 +197,13 @@ func ParseDaemon(args []string, out io.Writer) (DaemonOptions, error) {
 	// silently running without a model or silently disabling the pass.
 	if (opts.LLMEndpoint == "") != (opts.LLMModel == "") {
 		return DaemonOptions{}, errors.New("--llm-endpoint and --llm-model must be set together: both enable the LLM pass, neither disables it")
+	}
+	// A scheme-less endpoint would only fail at the first incoming mail;
+	// the service must fail loudly at start instead.
+	if opts.LLMEndpoint != "" {
+		if u, err := url.Parse(opts.LLMEndpoint); err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
+			return DaemonOptions{}, fmt.Errorf("the LLM endpoint must be an http or https URL, but is %q", opts.LLMEndpoint)
+		}
 	}
 	opts.Folders = parseFolders(folders)
 	if len(opts.Folders) == 0 {

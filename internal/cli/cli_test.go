@@ -210,6 +210,25 @@ func TestParseDaemonIntervalValidation(t *testing.T) {
 	}
 }
 
+// TestParseDaemonRejectsBadLLMEndpoint checks the endpoint sanity check:
+// a scheme-less or hostless URL would only fail at the first incoming
+// mail, and the service must fail loudly at start instead.
+func TestParseDaemonRejectsBadLLMEndpoint(t *testing.T) {
+	t.Setenv(envLLMEndpoint, "")
+	for _, endpoint := range []string{"localhost:11434/v1", "ftp://llm.example.org", "https://", "https:///v1"} {
+		if _, err := ParseDaemon(daemonArgs("--llm-endpoint", endpoint, "--llm-model", "m"), &strings.Builder{}); err == nil {
+			t.Errorf("LLM endpoint %q was accepted", endpoint)
+		}
+	}
+	opts, err := ParseDaemon(daemonArgs("--llm-endpoint", "http://localhost:11434/v1", "--llm-model", "m"), &strings.Builder{})
+	if err != nil {
+		t.Errorf("ParseDaemon rejected a plain-http endpoint: %v", err)
+	}
+	if opts.LLMEndpoint != "http://localhost:11434/v1" {
+		t.Errorf("LLMEndpoint = %q, want the flag value", opts.LLMEndpoint)
+	}
+}
+
 // TestParseDaemonVersion keeps --version working.
 func TestParseDaemonVersion(t *testing.T) {
 	_, err := ParseDaemon([]string{"--version"}, &strings.Builder{})
