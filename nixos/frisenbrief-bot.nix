@@ -36,6 +36,8 @@ let
     ++ lib.optionals (cfg.llmEndpoint != null) [ "--llm-endpoint=${cfg.llmEndpoint}" ]
     ++ lib.optionals (cfg.llmModel != null) [ "--llm-model=${cfg.llmModel}" ]
     ++ lib.optionals (cfg.llmPrompt != null) [ "--llm-prompt=${cfg.llmPrompt}" ]
+    ++ lib.optionals (cfg.llmReasoningEffort != null) [ "--llm-reasoning-effort=${cfg.llmReasoningEffort}" ]
+    ++ lib.optionals (cfg.llmMaxTokens != null) [ "--llm-max-tokens=${toString cfg.llmMaxTokens}" ]
     ++ [ "--folders=${lib.concatStringsSep "," cfg.folders}" ]
     ++ [ "--interval=${cfg.interval}" ]
     ++ [ "--smtp-port=${toString cfg.smtpPort}" ]
@@ -65,9 +67,9 @@ in
         repository README. It must set at least IMAP_PASSWORD;
         IMAP_HOST and IMAP_EMAIL are also supported, and LLM_API_KEY
         provides the API key for the optional LLM pass (LLM_ENDPOINT,
-        LLM_MODEL and LLM_PROMPT work there as well). Flags generated
-        from this module's options win over the file, like on the
-        command line.
+        LLM_MODEL, LLM_PROMPT, LLM_REASONING_EFFORT and LLM_MAX_TOKENS
+        work there as well). Flags generated from this module's options
+        win over the file, like on the command line.
       '';
     };
 
@@ -138,6 +140,29 @@ in
       type = lib.types.nullOr lib.types.str;
       default = null;
       description = "System prompt for the LLM pass. Unset: the built-in default.";
+    };
+
+    llmReasoningEffort = lib.mkOption {
+      type = lib.types.nullOr lib.types.str;
+      default = null;
+      example = "none";
+      description = ''
+        Reasoning effort for the LLM pass, passed to the endpoint as
+        reasoning_effort; the supported values depend on the model.
+        Unset: the server default applies, which on reasoning models
+        can be expensive because reasoning tokens bill as output
+        tokens.
+      '';
+    };
+
+    llmMaxTokens = lib.mkOption {
+      type = lib.types.nullOr lib.types.ints.positive;
+      default = null;
+      example = 4096;
+      description = ''
+        Token cap for the LLM answer, reasoning tokens included where
+        the endpoint counts them. Unset: the server default applies.
+      '';
     };
 
     folders = lib.mkOption {

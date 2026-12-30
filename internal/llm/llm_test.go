@@ -27,6 +27,13 @@ type capture struct {
 // serve runs a fake OpenAI-compatible endpoint around fn.
 func serve(t *testing.T, c *capture, fn func(client *Client)) {
 	t.Helper()
+	serveConfig(t, c, Config{}, fn)
+}
+
+// serveConfig is serve with extra client configuration: endpoint, model,
+// key, prompt and timeout still default to the fake server's values.
+func serveConfig(t *testing.T, c *capture, cfg Config, fn func(client *Client)) {
+	t.Helper()
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		c.path = r.URL.Path
 		c.method = r.Method
@@ -40,14 +47,22 @@ func serve(t *testing.T, c *capture, fn func(client *Client)) {
 	}))
 	defer server.Close()
 
-	client := New(Config{
-		Endpoint: server.URL + "/v1",
-		Model:    "test-model",
-		APIKey:   "geheim",
-		Prompt:   "Fix the text.",
-		Timeout:  5 * time.Second,
-	})
-	fn(client)
+	if cfg.Endpoint == "" {
+		cfg.Endpoint = server.URL + "/v1"
+	}
+	if cfg.Model == "" {
+		cfg.Model = "test-model"
+	}
+	if cfg.APIKey == "" {
+		cfg.APIKey = "geheim"
+	}
+	if cfg.Prompt == "" {
+		cfg.Prompt = "Fix the text."
+	}
+	if cfg.Timeout == 0 {
+		cfg.Timeout = 5 * time.Second
+	}
+	fn(New(cfg))
 }
 
 // completion builds a successful chat-completions answer.
@@ -95,6 +110,75 @@ func TestImproveSendsTheDocument(t *testing.T) {
 	}
 	if c.body.Messages[1].Role != openai.ChatMessageRoleUser || c.body.Messages[1].Content != "document" {
 		t.Errorf("user message = %+v, want the document", c.body.Messages[1])
+	}
+	if c.body.ReasoningEffort != "" || c.body.MaxTokens != 0 {
+		t.Errorf("reasoning_effort = %q, max_tokens = %d, want both unset without configuration", c.body.ReasoningEffort, c.body.MaxTokens)
+	}
+}
+
+// TestImproveSendsTheTuning checks that the optional reasoning effort
+// and token cap reach the endpoint, reasoning tokens included where the
+// endpoint counts them.
+func TestImproveSendsTheTuning(t *testing.T) {
+	c := &capture{response: completion("korrigiert"), status: http.StatusOK}
+	serveConfig(t, c, Config{ReasoningEffort: "none", MaxTokens: 4096}, func(client *Client) {
+		if _, err := client.Improve(context.Background(), []byte("document")); err != nil {
+			t.Fatalf("Improve: %v", err)
+		}
+	})
+	if c.body.ReasoningEffort != "none" {
+		t.Errorf("reasoning_effort = %q, want none", c.body.ReasoningEffort)
+	}
+	if c.body.MaxTokens != 4096 {
+		t.Errorf("max_tokens = %d, want 4096", c.body.MaxTokens)
+	}
+}
+
+// TestImproveRejectsTruncatedStops pins the guard against answers that
+// end early but are reported as a regular stop: a copy edit never
+// removes content, so a much shorter answer is a truncation. The
+// absolute floor keeps the ratio check away from short documents.
+func TestImproveRejectsTruncatedStops(t *testing.T) {
+	line := "Allzeit voran, liebe Bundesbrueder. " // 36 bytes
+	long := strings.Repeat(line, 60)               // 2160 bytes
+	longer := strings.Repeat(line, 170)            // 6120 bytes
+	tests := []struct {
+		name   string
+		in     string
+		answer string
+		wantOK bool
+	}{
+		{name: "fourteen percent missing", in: long, answer: long[:1860], wantOK: false},
+		{name: "seven percent missing", in: longer, answer: longer[:5700], wantOK: false},
+		{name: "small deficit under the byte floor", in: long, answer: long[:2000], wantOK: true},
+		{name: "deficit under the ratio", in: longer, answer: longer[:6000], wantOK: true},
+		{name: "longer than the document", in: long, answer: long + long, wantOK: true},
+		{name: "short document, big deficit", in: "kurz", answer: "ku", wantOK: true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			c := &capture{response: completion(tt.answer), status: http.StatusOK}
+			serveConfig(t, c, Config{}, func(client *Client) {
+				got, err := client.Improve(context.Background(), []byte(tt.in))
+				if tt.wantOK {
+					if err != nil {
+						t.Fatalf("Improve: %v", err)
+					}
+					// stripFences trims surrounding whitespace, so the
+					// doubled answer comes back without its trailing space.
+					if got != strings.TrimSpace(tt.answer) {
+						t.Errorf("Improve = %q, want the answer unchanged", got)
+					}
+					return
+				}
+				if err == nil {
+					t.Fatal("Improve succeeded, want a truncation error")
+				}
+				if !strings.Contains(err.Error(), "truncated") {
+					t.Errorf("error = %q, want it to mention the truncation", err)
+				}
+			})
+		})
 	}
 }
 

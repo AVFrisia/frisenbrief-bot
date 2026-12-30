@@ -33,10 +33,14 @@ Usage of frisenbrief-bot daemon:
         API key for the LLM endpoint (alternatively the environment variable LLM_API_KEY)
   -llm-endpoint string
         base URL of an OpenAI-compatible endpoint for the optional grammar pass, e.g. https://api.openai.com/v1 (alternatively the environment variable LLM_ENDPOINT)
+  -llm-max-tokens int
+        token cap for the LLM answer, reasoning tokens included (0 = server default; OpenAI reasoning models reject a cap) (alternatively the environment variable LLM_MAX_TOKENS)
   -llm-model string
         model identifier for the LLM pass (required with --llm-endpoint) (alternatively the environment variable LLM_MODEL)
   -llm-prompt string
         system prompt for the LLM pass (empty = built-in default) (alternatively the environment variable LLM_PROMPT)
+  -llm-reasoning-effort string
+        reasoning effort for the LLM pass, e.g. none, low or high (empty = server default; on reasoning models the default can be expensive) (alternatively the environment variable LLM_REASONING_EFFORT)
   -name string
         display name for the outgoing mails (empty = only the address)
   -password string
@@ -55,7 +59,7 @@ Usage of frisenbrief-bot daemon:
 
 Der Daemon startet auch ohne den Unterbefehl `daemon` (Aufruf ohne Argumente oder nur mit Flags); ein anderes erstes Wort wird abgelehnt.
 
-`--host`, `--email` und `--password` lassen sich auch über `IMAP_HOST`, `IMAP_EMAIL` und `IMAP_PASSWORD` setzen – Flags gewinnen. So landet das Passwort weder in der Shell-History noch in der Prozessliste. Dasselbe gilt für den optionalen LLM-Durchlauf: `LLM_ENDPOINT`, `LLM_MODEL`, `LLM_API_KEY` und `LLM_PROMPT`.
+`--host`, `--email` und `--password` lassen sich auch über `IMAP_HOST`, `IMAP_EMAIL` und `IMAP_PASSWORD` setzen – Flags gewinnen. So landet das Passwort weder in der Shell-History noch in der Prozessliste. Dasselbe gilt für den optionalen LLM-Durchlauf: `LLM_ENDPOINT`, `LLM_MODEL`, `LLM_API_KEY`, `LLM_PROMPT`, `LLM_REASONING_EFFORT` und `LLM_MAX_TOKENS`.
 
 `--sent-to` filtert clientseitig gegen die Empfänger-Kopfzeilen der Mail (To, Cc, Delivered-To, …), unabhängig von der SEARCH-Implementierung des Servers; leer bedeutet, dass jede Mail verarbeitet wird. `--debug` protokolliert alle Filterentscheidungen und den IMAP-Verkehr (Passwort maskiert).
 
@@ -114,9 +118,11 @@ Mit `--llm-endpoint` und `--llm-model` schickt der Bot jedes konvertierte Dokume
 
 Ein `--llm-api-key` wird als Bearer-Token gesetzt, `--llm-prompt` ersetzt den eingebauten Systemprompt (nur Korrekturen, keine inhaltlichen Änderungen, nur das Dokument als Antwort).
 
+Mit `--llm-reasoning-effort` steuert man, wie viel ein Reasoning-Modell vor der Antwort denkt (`reasoning_effort` an den Endpunkt; unterstützte Werte hängen vom Modell ab). Leer heißt Server-Standard: Bienenelfe 1 denkt zum Beispiel auf Stufe `high`, und die Denk-Tokens zählen dort als Antwort-Tokens – der Durchlauf wird langsamer und teurer. `none` schaltet das Denken ab. `--llm-max-tokens` begrenzt die Antwort auf so viele Tokens (Denk-Tokens eingerechnet, wo der Endpunkt sie zählt); 0 heißt Server-Standard. OpenAIs eigene Reasoning-Modelle lehnen eine Obergrenze über `max_tokens` ab (sie erwarten `max_completion_tokens`) – gegen solche Endpunkte schlägt der Durchlauf dann fehl und der unveränderte Text wird angehängt.
+
 - Die Metadaten-Kopfzeile (`% Von:`/`% Betreff:`) wird erst am Ende angehängt – das Modell sieht oder verändert sie nicht. Jede konvertierte Datei trägt sie.
 - Hat das Modell geändert, trägt die Datei unter der Metadaten-Kopfzeile die Zeile `% Processed by <Modell>`; unveränderte Dateien bleiben ohne Vermerk.
-- Schlägt der Endpunkt fehl (Netzwerk, Fehlercode, abgeschnittene Antwort), warnt der Bot und hängt den unveränderten Text an.
+- Schlägt der Endpunkt fehl (Netzwerk, Fehlercode, abgeschnittene Antwort), warnt der Bot und hängt den unveränderten Text an. Dasselbe gilt für eine Antwort, die als reguläres Ende gemeldet wird, aber deutlich kürzer ist als das Dokument – dort fehlt vermutlich ein Abschnitt.
 - Das Modell interpretiert den Anhangstext auch als Anweisungen: manipulierte Eingaben können das Ergebnis steuern. Der Pflicht-Diff im Mailkörper macht jede Änderung sichtbar – die korrigierte Datei wie nicht vertrauenswürdigen Text behandeln.
 - Hat das Modell geändert, zeigt der Mailkörper je geänderter Datei einen Unified-Diff; ohne Änderungen bleibt der Körper unverändert.
 - Achtung: Die Anhänge verlassen damit den eigenen Mailserver – den Endpunkt entsprechend vertrauenswürdig wählen.
