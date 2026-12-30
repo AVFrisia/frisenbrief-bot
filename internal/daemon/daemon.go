@@ -293,9 +293,8 @@ func (d *Daemon) advance(folder string, uidValidity, uid uint32) error {
 }
 
 // normalize flattens the line-ending mix of the converted files — the
-// \r\n metadata header against the \n converter output — and the
-// trailing newline latexindent may add or omit: line-ending noise is
-// not a change.
+// \r\n metadata header against the \n converter output — and a missing
+// or extra trailing newline: line-ending noise is not a change.
 func normalize(s string) string {
 	return strings.TrimRight(strings.ReplaceAll(s, "\r\n", "\n"), "\n")
 }
@@ -303,7 +302,7 @@ func normalize(s string) string {
 // polish runs the optional LLM pass over every converted file: a changed
 // text replaces the content, and one unified diff per changed file is
 // collected for the mail body. A failing LLM is a warning — the
-// un-improved text is forwarded, like a failing latexindent.
+// un-improved text is forwarded.
 func (d *Daemon) polish(ctx context.Context, msg *fetch.Message, files []process.Converted) []string {
 	if d.opts.Improver == nil {
 		return nil
@@ -319,7 +318,7 @@ func (d *Daemon) polish(ctx context.Context, msg *fetch.Message, files []process
 			slog.Warn("the LLM pass failed, keeping the original text", "file", file.Name, "error", err)
 			continue
 		}
-		after := process.Touchup(file.Name, []byte(improved))
+		after := []byte(improved)
 		before := string(file.Content)
 		if normalize(before) == normalize(string(after)) {
 			slog.Debug("the LLM pass left the text unchanged", "file", file.Name)
@@ -356,12 +355,9 @@ func (d *Daemon) forward(ctx context.Context, msg *fetch.Message, to string) err
 			files = append(files, file)
 		}
 	}
-	for i, file := range files {
-		files[i].Content = process.Touchup(file.Name, file.Content)
-	}
 	diffs := d.polish(ctx, msg, files)
 	// The editor metadata goes on last, after everything that could
-	// reformat or rewrite it: neither latexindent nor the LLM ever see
+	// rewrite it: the LLM never sees
 	// it, and every converted file carries it — changed or not.
 	head := process.Header(msg)
 	for i, file := range files {

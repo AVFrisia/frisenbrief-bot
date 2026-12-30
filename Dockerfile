@@ -14,7 +14,7 @@ RUN CGO_ENABLED=0 go build -trimpath \
     -ldflags="-s -w -X github.com/AVFrisia/frisenbrief-bot/internal/cli.Version=${VERSION#v}" \
     -o /out/frisenbrief-bot ./cmd/frisenbrief-bot
 
-# --- Runtime stage: converters and formatters, no Go toolchain --------------
+# --- Runtime stage: converters, no Go toolchain -----------------------------
 # The bot runs as PID 1, so container exit already signals process death,
 # and no external probe can observe IMAP IDLE health.
 # checkov:skip=CKV_DOCKER_2:the bot is PID 1; liveness is container exit
@@ -29,7 +29,6 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     pandoc \
     antiword \
     poppler-utils \
-    texlive-extra-utils \
     && rm -rf /var/lib/apt/lists/*
 
 # A dedicated unprivileged user runs the bot. The state folder is

@@ -22,7 +22,6 @@ let
     pkgs.pandoc
     pkgs.antiword
     pkgs."poppler-utils" # pdftotext
-    pkgs.texlivePackages.latexindent
   ];
 
   # Flags for the daemon command line. Only non-secret, explicitly set

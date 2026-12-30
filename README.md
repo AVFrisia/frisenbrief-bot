@@ -83,14 +83,13 @@ flowchart TD
     CONV --> DOC[".doc: antiword"]
     CONV --> TXT[".txt: Zeichensatzerkennung und LaTeX-Escaping"]
     CONV --> PANDOC["übrige Endungen (docx, odt, rtf, html, md, …): pandoc"]
-    PDF --> IND["touchup: latexindent formatiert, Fehler nur Warnung"]
-    DOC --> IND
-    TXT --> IND
-    PANDOC --> IND
-    BODY --> IND
-    IND --> LLM{"llm: Endpoint und Model gesetzt? (--llm-endpoint, --llm-model)"}
+    PDF --> LLM{"llm: Endpoint und Model gesetzt? (--llm-endpoint, --llm-model)"}
+    DOC --> LLM
+    TXT --> LLM
+    PANDOC --> LLM
+    BODY --> LLM
     LLM -->|"nein"| RENDER["forward.Render: Antwort baut auf der Original-Mail auf<br/>(die Metadaten-Kopfzeile % Von:/% Betreff: wird zuletzt an jede konvertierte Datei angehängt,<br/>From ist der Bot, Reply-To und In-Reply-To/References kommen aus der Original-Mail)"]
-    LLM -->|"ja"| IMPROVE["llm: Rechtschreibung und Grammatik über die Chat-Completions-API<br/>(das Modell sieht die Metadaten-Kopfzeile nie, latexindent formatiert erneut)"]
+    LLM -->|"ja"| IMPROVE["llm: Rechtschreibung und Grammatik über die Chat-Completions-API<br/>(das Modell sieht die Metadaten-Kopfzeile nie)"]
     IMPROVE -->|"Fehler: nur Warnung, unveränderter Text"| RENDER
     IMPROVE -->|"unverändert"| RENDER
     IMPROVE -->|"geändert"| DIFF["Geänderte Datei erhält die Kopfzeilennotiz '% Processed by Modell' und der Unified-Diff wandert in den Mailkörper"]
@@ -115,9 +114,9 @@ Mit `--llm-endpoint` und `--llm-model` schickt der Bot jedes konvertierte Dokume
 
 Ein `--llm-api-key` wird als Bearer-Token gesetzt, `--llm-prompt` ersetzt den eingebauten Systemprompt (nur Korrekturen, keine inhaltlichen Änderungen, nur das Dokument als Antwort).
 
-- Die Metadaten-Kopfzeile (`% Von:`/`% Betreff:`) wird erst am Ende angehängt – weder `latexindent` noch das Modell sehen oder verändern sie. Jede konvertierte Datei trägt sie.
+- Die Metadaten-Kopfzeile (`% Von:`/`% Betreff:`) wird erst am Ende angehängt – das Modell sieht oder verändert sie nicht. Jede konvertierte Datei trägt sie.
 - Hat das Modell geändert, trägt die Datei unter der Metadaten-Kopfzeile die Zeile `% Processed by <Modell>`; unveränderte Dateien bleiben ohne Vermerk.
-- Schlägt der Endpunkt fehl (Netzwerk, Fehlercode, abgeschnittene Antwort), warnt der Bot und hängt den unveränderten Text an – dieselbe Nachsicht wie bei einem fehlenden `latexindent`.
+- Schlägt der Endpunkt fehl (Netzwerk, Fehlercode, abgeschnittene Antwort), warnt der Bot und hängt den unveränderten Text an.
 - Das Modell interpretiert den Anhangstext auch als Anweisungen: manipulierte Eingaben können das Ergebnis steuern. Der Pflicht-Diff im Mailkörper macht jede Änderung sichtbar – die korrigierte Datei wie nicht vertrauenswürdigen Text behandeln.
 - Hat das Modell geändert, zeigt der Mailkörper je geänderter Datei einen Unified-Diff; ohne Änderungen bleibt der Körper unverändert.
 - Achtung: Die Anhänge verlassen damit den eigenen Mailserver – den Endpunkt entsprechend vertrauenswürdig wählen.
@@ -162,7 +161,7 @@ services.frisenbrief-bot = {
 };
 ```
 
-`environmentFile` ist Pflicht (Format wie oben). Die übrigen Optionen (`name`, `sentTo`, `recipient`, `bodyMinWords`, `llmEndpoint`, `llmModel`, `llmPrompt`, `folders`, `interval`, `smtpPort`, `statePath`, `debug`, `extraOptions`) entsprechen den Daemon-Flags. Das Modul legt die Konverter (`pandoc`, `antiword`, `pdftotext`, `latexindent`) auf den Dienst-PATH.
+`environmentFile` ist Pflicht (Format wie oben). Die übrigen Optionen (`name`, `sentTo`, `recipient`, `bodyMinWords`, `llmEndpoint`, `llmModel`, `llmPrompt`, `folders`, `interval`, `smtpPort`, `statePath`, `debug`, `extraOptions`) entsprechen den Daemon-Flags. Das Modul legt die Konverter (`pandoc`, `antiword`, `pdftotext`) auf den Dienst-PATH.
 
 Das Paket gibt es auch ohne Modul: `nix build github:AVFrisia/frisenbrief-bot#frisenbrief-bot`.
 
@@ -176,7 +175,7 @@ Das Paket gibt es auch ohne Modul: `nix build github:AVFrisia/frisenbrief-bot#fr
 | `.pdf`                                     | `pdftotext` (poppler-utils)                                |
 | alte `.doc`                                | `antiword`                                                 |
 
-Die Ausgabe wird mit `latexindent` formatiert und zusammen mit den Original-Anhängen der Mail geantwortet. Anhänge ohne passenden Konverter gehen als Original weiter; in Word-/PDF-Dateien eingebettete Bilder werden nicht extrahiert.
+Die Ausgabe wird zusammen mit den Original-Anhängen der Mail geantwortet. Anhänge ohne passenden Konverter gehen als Original weiter; in Word-/PDF-Dateien eingebettete Bilder werden nicht extrahiert.
 
 ## In Docker ausführen
 
@@ -196,7 +195,7 @@ Ohne beständige Zustandsdatei vergisst der Bot bei jedem Neustart, welche Mails
 
 ## Aus dem Quelltext bauen
 
-Eine Go-Toolchain (≥ 1.26) genügt zum Bauen; die Konverter (`pandoc`, `antiword`, `pdftotext`, `latexindent`) werden erst zur Laufzeit gebraucht – im Docker-Image sind alle enthalten:
+Eine Go-Toolchain (≥ 1.26) genügt zum Bauen; die Konverter (`pandoc`, `antiword`, `pdftotext`) werden erst zur Laufzeit gebraucht – im Docker-Image sind alle enthalten:
 
 ```console
 [johannes@kirby frisenbrief-bot]$ go build ./cmd/frisenbrief-bot

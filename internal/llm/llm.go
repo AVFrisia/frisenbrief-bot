@@ -21,13 +21,14 @@ import (
 // DefaultPrompt is the system prompt used when Config.Prompt is empty:
 // it narrows the model to copy editing — spelling, grammar, punctuation
 // and sentence flow — and keeps everything else as the author wrote it:
-// the language, the jargon, the meaning and the tone. A creative rewrite
-// would betray the authors.
+// the language, the jargon, the meaning, the tone and the formatting. A
+// creative rewrite would betray the authors.
 const DefaultPrompt = "You are a careful copy editor for newsletter articles written in LaTeX. " +
 	"The output language must always match the input language. " +
 	"Fix spelling, grammar and punctuation mistakes; sentence flow may be adjusted. " +
 	"Keep the specific jargon and technical terms, the meaning and the tone exactly as they are. " +
 	"Keep the LaTeX commands and the document structure intact; never add, remove or reorder content. " +
+	"Preserve the original line breaks, indentation and spacing exactly; do not re-wrap or reformat the text. " +
 	"Answer with the corrected LaTeX document only, without any commentary."
 
 // DefaultTimeout bounds one chat-completions request. A hung inference
