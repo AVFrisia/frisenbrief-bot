@@ -12,8 +12,9 @@ import (
 	"github.com/AVFrisia/frisenbrief-bot/internal/fetch"
 )
 
-// TestConvert checks the in-memory core the daemon runs on: txt is
-// escaped, .tex passes through unchanged and images are skipped.
+// TestConvert checks the in-memory core the daemon runs on: txt gets
+// its LaTeX specials escaped, .tex passes through unchanged and images
+// are skipped.
 func TestConvert(t *testing.T) {
 	msg := &fetch.Message{
 		Subject: "Wattbericht",
@@ -34,8 +35,16 @@ func TestConvert(t *testing.T) {
 	if strings.Contains(string(files[0].Content), "% Von:") {
 		t.Errorf("Convert attached the metadata header; forward does that last: %q", files[0].Content[:60])
 	}
-	if !strings.Contains(string(files[0].Content), `H\"all\"o`) {
-		t.Errorf("txt was not escaped: %q", files[0].Content)
+	// The .txt route escapes the LaTeX specials both with pandoc
+	// (markdown reflow) and without it (the escape-only fallback). With
+	// pandoc the umlauts stay literal UTF-8; the fallback escapes them.
+	if !strings.Contains(string(files[0].Content), `\& 100\%`) {
+		t.Errorf("txt specials were not escaped: %q", files[0].Content)
+	}
+	if _, err := exec.LookPath("pandoc"); err == nil {
+		if !strings.Contains(string(files[0].Content), "Hällö mit Ümläuten") {
+			t.Errorf("txt was not reflowed by pandoc: %q", files[0].Content)
+		}
 	}
 	if string(files[1].Content) != "\\section{Fertig}" {
 		t.Errorf(".tex passthrough broken: %q", files[1].Content)
