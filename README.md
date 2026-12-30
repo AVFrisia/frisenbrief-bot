@@ -1,6 +1,5 @@
 # Frisenbrief-Bot
 
-[![Lint Code Base](https://github.com/AV-Frisia/frisenbrief-bot/actions/workflows/linter.yml/badge.svg)](https://github.com/AV-Frisia/frisenbrief-bot/actions/workflows/linter.yml)
 [![Go](https://github.com/AV-Frisia/frisenbrief-bot/actions/workflows/go.yml/badge.svg)](https://github.com/AV-Frisia/frisenbrief-bot/actions/workflows/go.yml)
 [![Nix](https://github.com/AV-Frisia/frisenbrief-bot/actions/workflows/nix.yml/badge.svg)](https://github.com/AV-Frisia/frisenbrief-bot/actions/workflows/nix.yml)
 

@@ -121,7 +121,10 @@ func (c *Client) Improve(ctx context.Context, latex []byte) (string, error) {
 		// Both fields are omitempty in the SDK: an empty effort and a
 		// zero cap leave the request exactly as before.
 		ReasoningEffort: c.reasoningEffort,
-		MaxTokens:       c.maxTokens,
+		//nolint:staticcheck // SA1019: the pass targets third-party
+		// OpenAI-compatible endpoints, which speak max_tokens;
+		// MaxCompletionTokens is the OpenAI-specific newer name.
+		MaxTokens: c.maxTokens,
 	})
 	if err != nil {
 		return "", fmt.Errorf("the LLM request to %s failed: %w", c.endpoint, err)

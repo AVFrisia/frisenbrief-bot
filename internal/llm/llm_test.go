@@ -111,8 +111,9 @@ func TestImproveSendsTheDocument(t *testing.T) {
 	if c.body.Messages[1].Role != openai.ChatMessageRoleUser || c.body.Messages[1].Content != "document" {
 		t.Errorf("user message = %+v, want the document", c.body.Messages[1])
 	}
-	if c.body.ReasoningEffort != "" || c.body.MaxTokens != 0 {
-		t.Errorf("reasoning_effort = %q, max_tokens = %d, want both unset without configuration", c.body.ReasoningEffort, c.body.MaxTokens)
+	effort, tokenCap := c.body.ReasoningEffort, c.body.MaxTokens //nolint:staticcheck // SA1019: the pass deliberately sends max_tokens
+	if effort != "" || tokenCap != 0 {
+		t.Errorf("reasoning_effort = %q, max_tokens = %d, want both unset without configuration", effort, tokenCap)
 	}
 }
 
@@ -129,8 +130,8 @@ func TestImproveSendsTheTuning(t *testing.T) {
 	if c.body.ReasoningEffort != "none" {
 		t.Errorf("reasoning_effort = %q, want none", c.body.ReasoningEffort)
 	}
-	if c.body.MaxTokens != 4096 {
-		t.Errorf("max_tokens = %d, want 4096", c.body.MaxTokens)
+	if c.body.MaxTokens != 4096 { //nolint:staticcheck // SA1019: the pass deliberately sends max_tokens
+		t.Errorf("max_tokens = %d, want 4096", c.body.MaxTokens) //nolint:staticcheck // SA1019: the pass deliberately sends max_tokens
 	}
 }
 

@@ -52,8 +52,8 @@
           lib.mkDefault self.packages.${pkgs.stdenv.hostPlatform.system}.frisenbrief-bot;
       };
 
-      # super-linter v5 lints changed .nix files with nixpkgs-fmt, so
-      # `nix fmt` produces exactly what CI expects.
+      # Nothing in CI lints .nix files (see AGENTS.md), so `nix fmt`
+      # stays a manual step.
       formatter = forAllSystems (system: nixpkgs.legacyPackages.${system}.nixpkgs-fmt);
 
       devShells = forAllSystems (
