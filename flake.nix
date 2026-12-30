@@ -21,7 +21,6 @@
         p.pandoc
         p.antiword
         p."poppler-utils" # pdftotext
-        p.texlivePackages.latexindent
       ];
     in
     {
@@ -78,8 +77,8 @@
           pkgs = nixpkgs.legacyPackages.${system};
         in
         {
-          # The daemon shells out to four external tools; run them from
-          # exactly the PATH the service gets, so a broken latexindent
+          # The daemon shells out to three external tools; run them from
+          # exactly the PATH the service gets, so a broken converter
           # wrapper or similar is caught before it hits production.
           converters = pkgs.runCommand "frisenbrief-bot-converters" { } ''
             set -euo pipefail
@@ -91,7 +90,6 @@
             pandoc --version >/dev/null
             antiword 2>&1 | grep -i antiword >/dev/null
             pdftotext -v 2>&1 | grep pdftotext >/dev/null
-            latexindent --version | grep "3\." >/dev/null
             touch "$out"
           '';
 

@@ -113,21 +113,6 @@ func TestConvertSkipsImages(t *testing.T) {
 	}
 }
 
-// TestTouchupReturnsContent checks the temp-file round trip: whatever
-// latexindent does, the content that comes back is usable and complete.
-// Touchup runs on the body only — the metadata header is attached after
-// the last pass.
-func TestTouchupReturnsContent(t *testing.T) {
-	latex := []byte("\\section{Fertig}\r\n")
-	got := Touchup("notizen.tex", latex)
-	if len(got) == 0 {
-		t.Error("Touchup returned empty content")
-	}
-	if !strings.Contains(string(got), "\\section{Fertig}") {
-		t.Errorf("the section did not survive the formatting pass: %q", got)
-	}
-}
-
 // TestHeader checks the metadata the editors rely on: the daemon
 // attaches it to the finished file, and flattened header values cannot
 // inject further LaTeX comment lines.

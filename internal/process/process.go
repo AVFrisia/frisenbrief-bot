@@ -5,13 +5,11 @@ package process
 
 import (
 	"log/slog"
-	"os"
 	"path/filepath"
 	"strings"
 
 	"github.com/AVFrisia/frisenbrief-bot/internal/convert"
 	"github.com/AVFrisia/frisenbrief-bot/internal/fetch"
-	"github.com/AVFrisia/frisenbrief-bot/internal/touchup"
 )
 
 // Converted is one attachment turned into LaTeX, held in memory so it can
@@ -24,9 +22,9 @@ type Converted struct {
 // Convert turns every convertible attachment of msg into LaTeX in
 // memory. The metadata header is deliberately not part of the result:
 // the daemon attaches Header to the finished file, after every pass
-// that could reformat or rewrite the text — neither latexindent nor the
-// LLM ever see or touch the editor metadata. Images are skipped: they
-// stay images, and the daemon forwards their original instead.
+// that could rewrite the text — the LLM never sees or touches the
+// editor metadata. Images are skipped: they stay images, and the
+// daemon forwards their original instead.
 // Failures on single attachments are logged and skipped, like every
 // other per-attachment problem.
 func Convert(msg *fetch.Message) []Converted {
@@ -50,37 +48,11 @@ func Convert(msg *fetch.Message) []Converted {
 	return files
 }
 
-// Touchup runs latexindent over a converted file held in memory. The
-// content is round-tripped through a temporary file because latexindent
-// only works on paths. A missing or failing latexindent returns the input
-// unchanged.
-func Touchup(name string, latex []byte) []byte {
-	dir, err := os.MkdirTemp("", "frisenbrief-")
-	if err != nil {
-		slog.Warn("could not create the temporary folder, skipping the formatting", "error", err)
-		return latex
-	}
-	defer func() { _ = os.RemoveAll(dir) }()
-
-	path := filepath.Join(dir, name)
-	if err := os.WriteFile(path, latex, 0o644); err != nil {
-		slog.Warn("could not write the temporary LaTeX file, skipping the formatting", "file", path, "error", err)
-		return latex
-	}
-	touchup.File(path)
-	formatted, err := os.ReadFile(path)
-	if err != nil {
-		slog.Warn("could not read the formatted file", "file", path, "error", err)
-		return latex
-	}
-	return formatted
-}
-
 // Header is the metadata comment every converted file carries: who sent
 // the mail and what its subject is. Line breaks in the metadata are
 // flattened so a header value cannot inject further LaTeX comment
 // lines. The daemon attaches it to the finished file, after every pass
-// that could reformat or rewrite the text.
+// that could rewrite the text.
 func Header(msg *fetch.Message) string {
 	return "% Von: " + flatten(msg.Sender) + "\r\n% Betreff: " + flatten(msg.Subject) + "\r\n"
 }

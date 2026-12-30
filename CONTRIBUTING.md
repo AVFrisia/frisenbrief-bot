@@ -4,7 +4,7 @@ Thank you for considering a contribution! This file explains how to build and te
 
 ## Building and testing
 
-A Go toolchain (≥ 1.26) is enough to build and test. The converters (`pandoc`, `antiword`, `pdftotext` (poppler-utils) and `latexindent` (texlive-extra-utils)) are only needed at runtime, plus by one test that skips silently when `pandoc` is missing.
+A Go toolchain (≥ 1.26) is enough to build and test. The converters (`pandoc`, `antiword` and `pdftotext` (poppler-utils)) are only needed at runtime, plus by one test that skips silently when `pandoc` is missing.
 
 ```console
 [johannes@kirby frisenbrief-bot]$ go build ./cmd/frisenbrief-bot

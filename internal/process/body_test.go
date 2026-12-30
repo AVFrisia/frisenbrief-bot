@@ -56,7 +56,9 @@ func TestBodyWords(t *testing.T) {
 }
 
 // TestConvertBodyPlain checks the always-available route: a plain body
-// becomes a .tex named after the subject, with the text escaped.
+// becomes a .tex named after the subject. With pandoc the text reflows
+// through the Markdown reader and ships as UTF-8; without it, the
+// escape-only fallback keeps the text usable.
 func TestConvertBodyPlain(t *testing.T) {
 	msg := &fetch.Message{
 		Subject:  "Wattbericht",
@@ -69,8 +71,15 @@ func TestConvertBodyPlain(t *testing.T) {
 	if file.Name != "Wattbericht.tex" {
 		t.Errorf("Name = %q, want Wattbericht.tex", file.Name)
 	}
-	if want := "H\\\"all\\\"o, watt f\\\"ur ein Tag."; string(file.Content) != want {
-		t.Errorf("Content = %q, want %q", file.Content, want)
+	tex := string(file.Content)
+	if _, err := exec.LookPath("pandoc"); err == nil {
+		if !strings.Contains(tex, "Hällö, watt für ein Tag.") {
+			t.Errorf("the reflowed body did not keep the text: %q", tex)
+		}
+		return
+	}
+	if want := "H\\\"all\\\"o, watt f\\\"ur ein Tag."; tex != want {
+		t.Errorf("Content = %q, want %q", tex, want)
 	}
 }
 

@@ -4,10 +4,12 @@ package convert
 import (
 	"bytes"
 	"fmt"
+	"log/slog"
 	"os"
 	"os/exec"
 	"strings"
 	"sync"
+	"unicode/utf8"
 )
 
 // warningHeader is prepended to files whose formatting could not be
@@ -51,7 +53,12 @@ func From(ext string, content []byte) (string, error) {
 		// Already LaTeX: pass it through unchanged.
 		return string(content), nil
 	case "txt":
-		return text(content), nil
+		plain := decode(content)
+		if latex, err := reflow([]byte(plain)); err == nil {
+			return latex, nil
+		}
+		slog.Debug("the pandoc reflow failed, keeping the escaped plain text")
+		return escape(plain), nil
 	case "pdf":
 		return fallback("pdftotext", content, "-enc", "UTF-8")
 	case "doc":
@@ -80,14 +87,98 @@ func runConverter(command string, content []byte, args ...string) (string, error
 	return out, nil
 }
 
-// fallback converts with a plain-text extractor. Its output is LaTeX-
-// escaped and marked as having lost its formatting.
+// fallback converts with a plain-text extractor. Its output is reflowed
+// through pandoc — the extractor's line breaks follow the PDF layout,
+// not the paragraphs — and marked as having lost its exact formatting.
+// Without pandoc the escaped plain text ships unchanged, like before
+// the reflow existed.
 func fallback(command string, content []byte, args ...string) (string, error) {
 	out, err := runConverter(command, content, args...)
 	if err != nil {
 		return "", err
 	}
+	if latex, err := reflow([]byte(normalizeBullets(out))); err == nil {
+		return warningHeader + latex, nil
+	}
+	slog.Debug("the pandoc reflow failed, keeping the escaped plain text")
 	return warningHeader + text([]byte(out)), nil
+}
+
+// markdownInput is the pandoc reader for plain-text extractor output.
+// Word-processor text is not Markdown, so extensions that reinterpret
+// ordinary prose are switched off: raw HTML would swallow
+// angle-bracketed fragments, which stay literal text and come out
+// escaped. Intraword underscores keep their default treatment (literal
+// inside words like Backoffice_Bereich), and line breaks stay soft, so
+// hard-wrapped lines join into paragraphs and the writer re-wraps them
+// at its own column.
+const markdownInput = "markdown-raw_html"
+
+// reflow runs pandoc's Markdown reader over plain text and returns
+// LaTeX. An error means pandoc is missing or refused the text; the
+// caller falls back to the escaped plain text.
+func reflow(content []byte) (string, error) {
+	return runConverter("pandoc", content, "-f", markdownInput, "-t", "latex")
+}
+
+// bulletGlyphs are the characters plain-text extractors use for list
+// bullets. A Markdown list needs "-", so the glyphs are normalized
+// before the text reaches pandoc; otherwise a bullet line would be
+// glued into the surrounding paragraph.
+var bulletGlyphs = map[rune]bool{
+	'•': true, // U+2022 bullet (pdftotext)
+	'·': true, // U+00B7 middle dot
+	'‣': true, // U+2023 triangular bullet
+	'●': true, // U+25CF black circle
+	'○': true, // U+25CB white circle
+	'◦': true, // U+25E6 white bullet
+}
+
+// normalizeBullets rewrites extractor bullet glyphs into the "-" a
+// Markdown list needs, and pads the bullet runs with blank lines: a
+// Markdown list needs blank lines around it, and pdftotext emits none —
+// without the padding, pandoc glues the bullet lines into the
+// surrounding paragraph and the following text into the last item.
+// Leading whitespace is kept, so an indented bullet stays indented.
+func normalizeBullets(s string) string {
+	lines := strings.Split(s, "\n")
+	for i, line := range lines {
+		trimmed := strings.TrimLeft(line, " \t")
+		glyph, size := utf8.DecodeRuneInString(trimmed)
+		if !bulletGlyphs[glyph] {
+			continue
+		}
+		indent := line[:len(line)-len(trimmed)]
+		lines[i] = indent + "- " + strings.TrimLeft(trimmed[size:], " ")
+	}
+	return strings.Join(padBulletRuns(lines), "\n")
+}
+
+// isBulletLine reports whether the line starts a list item after the
+// glyph rewrite: optional indentation, then "- ".
+func isBulletLine(line string) bool {
+	return strings.HasPrefix(strings.TrimLeft(line, " \t"), "- ")
+}
+
+// padBulletRuns inserts the blank lines a Markdown list needs around
+// every run of bullet lines. The checks read the original lines, so a
+// run already separated by a blank line is not padded twice.
+func padBulletRuns(lines []string) []string {
+	out := make([]string, 0, len(lines)+2)
+	for i, line := range lines {
+		if isBulletLine(line) {
+			// First bullet of a run: pad above unless the run starts the
+			// text or follows a blank line or another bullet.
+			if i > 0 && strings.TrimSpace(lines[i-1]) != "" && !isBulletLine(lines[i-1]) {
+				out = append(out, "")
+			}
+		} else if strings.TrimSpace(line) != "" && i > 0 && isBulletLine(lines[i-1]) {
+			// First line after a run: pad above it.
+			out = append(out, "")
+		}
+		out = append(out, line)
+	}
+	return out
 }
 
 // pandocInputFormats returns the input formats this pandoc supports,
