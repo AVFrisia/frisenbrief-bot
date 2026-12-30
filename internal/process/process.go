@@ -1,10 +1,9 @@
 // Package process turns fetched messages into LaTeX: it converts each
-// attachment in memory and prepends the metadata header the editors rely
-// on.
+// attachment in memory. The metadata header the editors rely on is
+// attached afterwards, once the text is final (see Header).
 package process
 
 import (
-	"fmt"
 	"log/slog"
 	"os"
 	"path/filepath"
@@ -22,11 +21,14 @@ type Converted struct {
 	Content []byte
 }
 
-// Convert turns every convertible attachment of msg into LaTeX in memory
-// and prepends the metadata header the editors rely on. Images are
-// skipped: they stay images, and the daemon forwards their original
-// instead. Failures on single attachments are logged and skipped, like
-// every other per-attachment problem.
+// Convert turns every convertible attachment of msg into LaTeX in
+// memory. The metadata header is deliberately not part of the result:
+// the daemon attaches Header to the finished file, after every pass
+// that could reformat or rewrite the text — neither latexindent nor the
+// LLM ever see or touch the editor metadata. Images are skipped: they
+// stay images, and the daemon forwards their original instead.
+// Failures on single attachments are logged and skipped, like every
+// other per-attachment problem.
 func Convert(msg *fetch.Message) []Converted {
 	var files []Converted
 	for _, att := range msg.Attachments {
@@ -43,7 +45,7 @@ func Convert(msg *fetch.Message) []Converted {
 			continue
 		}
 		slog.Info("converted", "file", name)
-		files = append(files, Converted{Name: texName(name), Content: []byte(header(msg) + latex)})
+		files = append(files, Converted{Name: texName(name), Content: []byte(latex)})
 	}
 	return files
 }
@@ -74,11 +76,26 @@ func Touchup(name string, latex []byte) []byte {
 	return formatted
 }
 
-// header is the metadata comment prepended to every converted file. Line
-// breaks in the metadata are flattened so a header value cannot inject
-// further LaTeX comment lines.
-func header(msg *fetch.Message) string {
-	return fmt.Sprintf("%% Von: %s\r\n%% Betreff: %s\r\n", flatten(msg.Sender), flatten(msg.Subject))
+// Header is the metadata comment every converted file carries: who sent
+// the mail and what its subject is. Line breaks in the metadata are
+// flattened so a header value cannot inject further LaTeX comment
+// lines. The daemon attaches it to the finished file, after every pass
+// that could reformat or rewrite the text.
+func Header(msg *fetch.Message) string {
+	return "% Von: " + flatten(msg.Sender) + "\r\n% Betreff: " + flatten(msg.Subject) + "\r\n"
+}
+
+// Stamp marks a corrected file as processed by the named model: the
+// notice comment is prepended to the text, and the daemon attaches the
+// metadata header above it afterwards, so the finished LaTeX reads Von,
+// Betreff, Processed-by and then the text. The model name is flattened
+// like the header values, so it cannot inject further LaTeX comment
+// lines.
+func Stamp(content []byte, model string) []byte {
+	notice := []byte("% Processed by " + flatten(model) + "\r\n")
+	out := make([]byte, 0, len(notice)+len(content))
+	out = append(out, notice...)
+	return append(out, content...)
 }
 
 // flatten replaces line breaks with spaces.

@@ -5,6 +5,10 @@
 #   IMAP_HOST=mail.example.org
 #   IMAP_EMAIL=bot@avfrisia.de
 #   IMAP_PASSWORD=...
+# Optional, for the LLM grammar and spelling pass (see README):
+#   LLM_ENDPOINT=https://api.openai.com/v1
+#   LLM_MODEL=...
+#   LLM_API_KEY=...
 [Unit]
 Description=Frisenbrief-Bot (Daemon)
 Documentation=https://github.com/AVFrisia/frisenbrief-bot

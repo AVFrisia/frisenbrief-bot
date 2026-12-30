@@ -33,6 +33,9 @@ let
     ++ lib.optionals (cfg.name != null) [ "--name=${cfg.name}" ]
     ++ lib.optionals (cfg.sentTo != null) [ "--sent-to=${cfg.sentTo}" ]
     ++ lib.optionals (cfg.recipient != null) [ "--recipient=${cfg.recipient}" ]
+    ++ lib.optionals (cfg.llmEndpoint != null) [ "--llm-endpoint=${cfg.llmEndpoint}" ]
+    ++ lib.optionals (cfg.llmModel != null) [ "--llm-model=${cfg.llmModel}" ]
+    ++ lib.optionals (cfg.llmPrompt != null) [ "--llm-prompt=${cfg.llmPrompt}" ]
     ++ [ "--folders=${lib.concatStringsSep "," cfg.folders}" ]
     ++ [ "--interval=${cfg.interval}" ]
     ++ [ "--smtp-port=${toString cfg.smtpPort}" ]
@@ -60,7 +63,9 @@ in
       description = ''
         Environment file loaded by systemd, in the format of the
         repository README. It must set at least IMAP_PASSWORD;
-        IMAP_HOST and IMAP_EMAIL are also supported. Flags generated
+        IMAP_HOST and IMAP_EMAIL are also supported, and LLM_API_KEY
+        provides the API key for the optional LLM pass (LLM_ENDPOINT,
+        LLM_MODEL and LLM_PROMPT work there as well). Flags generated
         from this module's options win over the file, like on the
         command line.
       '';
@@ -98,6 +103,31 @@ in
       default = null;
       example = "redaktion@avfrisia.de";
       description = "Address every converted mail is forwarded to. Unset: each mail is answered on its own recipient address.";
+    };
+
+    llmEndpoint = lib.mkOption {
+      type = lib.types.nullOr lib.types.str;
+      default = null;
+      example = "https://api.openai.com/v1";
+      description = ''
+        Base URL of an OpenAI-compatible chat-completions endpoint for
+        the optional LLM grammar and spelling pass; a URL that already
+        ends in /chat/completions is used as-is. The API key comes from
+        LLM_API_KEY in the environment file. Unset: the pass is off.
+      '';
+    };
+
+    llmModel = lib.mkOption {
+      type = lib.types.nullOr lib.types.str;
+      default = null;
+      example = "gpt-4o-mini";
+      description = "Model identifier for the LLM pass. Must be set together with llmEndpoint.";
+    };
+
+    llmPrompt = lib.mkOption {
+      type = lib.types.nullOr lib.types.str;
+      default = null;
+      description = "System prompt for the LLM pass. Unset: the built-in default.";
     };
 
     folders = lib.mkOption {

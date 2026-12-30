@@ -22,6 +22,7 @@ import (
 	"github.com/AVFrisia/frisenbrief-bot/internal/forward"
 	"github.com/AVFrisia/frisenbrief-bot/internal/process"
 	"github.com/AVFrisia/frisenbrief-bot/internal/state"
+	udiff "github.com/aymanbagabas/go-udiff"
 )
 
 // Reconnect pacing. A lost connection is retried with a growing pause so
@@ -35,6 +36,14 @@ const (
 // connection problem: the mail stays unsent, the watermark stays behind
 // and the mail is retried after the next wait.
 var errForward = errors.New("forwarding failed")
+
+// Improver polishes a converted LaTeX document with an LLM: it receives
+// the document and answers with the corrected text, or an error. It is
+// an interface so the daemon can be tested without an inference server;
+// a nil Improver disables the pass.
+type Improver interface {
+	Improve(ctx context.Context, latex []byte) (string, error)
+}
 
 // Options configures the daemon.
 type Options struct {
@@ -52,6 +61,13 @@ type Options struct {
 	// Empty derives the target from each mail's own recipient headers,
 	// so the reply reaches the address the sender used.
 	Recipient string
+	// Improver polishes every converted document with an LLM; the mail
+	// body then shows a diff of what changed. Nil disables the pass.
+	Improver Improver
+	// LLMModel names the model in the "% Processed by" notice stamped
+	// under the metadata header of changed files; empty suppresses the
+	// notice.
+	LLMModel string
 	// Folders are the IMAP folders watched for new mail.
 	Folders []string
 	// Interval is how often new mail is polled at the latest; between
@@ -260,6 +276,56 @@ func (d *Daemon) advance(folder string, uidValidity, uid uint32) error {
 	return d.store.Advance(folder, uidValidity, uid)
 }
 
+// normalize flattens the line-ending mix of the converted files — the
+// \r\n metadata header against the \n converter output — and the
+// trailing newline latexindent may add or omit: line-ending noise is
+// not a change.
+func normalize(s string) string {
+	return strings.TrimRight(strings.ReplaceAll(s, "\r\n", "\n"), "\n")
+}
+
+// polish runs the optional LLM pass over every converted file: a changed
+// text replaces the content, and one unified diff per changed file is
+// collected for the mail body. A failing LLM is a warning — the
+// un-improved text is forwarded, like a failing latexindent.
+func (d *Daemon) polish(ctx context.Context, msg *fetch.Message, files []process.Converted) []string {
+	if d.opts.Improver == nil {
+		return nil
+	}
+	// The diff shows the files as they exist: metadata header on both
+	// sides, so its hunk numbering matches the attached file even though
+	// the header is attached to the real content afterwards.
+	head := process.Header(msg)
+	var changed []string
+	for i, file := range files {
+		improved, err := d.opts.Improver.Improve(ctx, file.Content)
+		if err != nil {
+			slog.Warn("the LLM pass failed, keeping the original text", "file", file.Name, "error", err)
+			continue
+		}
+		after := process.Touchup(file.Name, []byte(improved))
+		before := string(file.Content)
+		if normalize(before) == normalize(string(after)) {
+			slog.Debug("the LLM pass left the text unchanged", "file", file.Name)
+			continue
+		}
+		// The model changed the text: mark the finished file so the
+		// editors see which model corrected it — the notice is part of
+		// the diff below, and the metadata header goes above it in
+		// forward.
+		if d.opts.LLMModel != "" {
+			after = process.Stamp(after, d.opts.LLMModel)
+		}
+		slog.Info("the LLM pass changed the text", "file", file.Name)
+		files[i].Content = after
+		// udiff.Unified renders ---/+++ labels and hunk headers and
+		// returns the empty string iff the texts are equal.
+		changed = append(changed, udiff.Unified("a/"+file.Name, "b/"+file.Name,
+			normalize(head+before), normalize(head+string(after))))
+	}
+	return changed
+}
+
 // forward converts msg's attachments and sends them to the given
 // recipient: the original attachments plus every generated .tex file.
 func (d *Daemon) forward(ctx context.Context, msg *fetch.Message, to string) error {
@@ -268,6 +334,14 @@ func (d *Daemon) forward(ctx context.Context, msg *fetch.Message, to string) err
 	files := process.Convert(msg)
 	for i, file := range files {
 		files[i].Content = process.Touchup(file.Name, file.Content)
+	}
+	diffs := d.polish(ctx, msg, files)
+	// The editor metadata goes on last, after everything that could
+	// reformat or rewrite it: neither latexindent nor the LLM ever see
+	// it, and every converted file carries it — changed or not.
+	head := process.Header(msg)
+	for i, file := range files {
+		files[i].Content = append([]byte(head), file.Content...)
 	}
 
 	attachments := make([]forward.Attachment, 0, len(msg.Attachments)+len(files))
@@ -292,7 +366,7 @@ func (d *Daemon) forward(ctx context.Context, msg *fetch.Message, to string) err
 		InReplyTo:   msg.MessageID,
 		References:  references(msg),
 		ReplyTo:     replyTo(msg),
-		Body:        body(msg),
+		Body:        body(msg, diffs),
 		Attachments: attachments,
 	})
 }
@@ -356,16 +430,34 @@ func replyTo(msg *fetch.Message) string {
 	return msg.SenderAddress
 }
 
-// body renders the note that accompanies the converted mail.
-func body(msg *fetch.Message) string {
+// body renders the note that accompanies the converted mail, plus the
+// LLM diff section when the pass changed at least one file: the diff is
+// included iff changes were made.
+func body(msg *fetch.Message, diffs []string) string {
 	date := msg.Date
 	if date == "" {
 		date = "unknown"
 	}
-	return fmt.Sprintf(
+	text := fmt.Sprintf(
 		"The attachments of this mail were automatically converted to LaTeX and are attached in addition.\r\n\r\n"+
 			"Original sender: %s\r\n"+
-			"Original date of receipt: %s\r\n\r\n"+
-			"Automatically created by frisenbrief-bot.\r\n",
+			"Original date of receipt: %s\r\n",
 		msg.Sender, date)
+	if len(diffs) > 0 {
+		text += llmSection(diffs)
+	}
+	return text + "\r\nAutomatically created by frisenbrief-bot.\r\n"
+}
+
+// llmSection renders the diff part of the mail body: a short note and
+// one unified diff per changed file. The diffs are \n-separated and are
+// converted to the mail body's \r\n.
+func llmSection(diffs []string) string {
+	var b strings.Builder
+	b.WriteString("\r\nGrammar and spelling were improved with the help of an LLM. The changes are shown below.\r\n")
+	for _, diff := range diffs {
+		b.WriteString("\r\n")
+		b.WriteString(strings.ReplaceAll(diff, "\n", "\r\n"))
+	}
+	return b.String()
 }

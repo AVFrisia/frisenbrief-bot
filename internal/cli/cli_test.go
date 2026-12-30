@@ -210,10 +210,76 @@ func TestParseDaemonIntervalValidation(t *testing.T) {
 	}
 }
 
+// TestParseDaemonRejectsBadLLMEndpoint checks the endpoint sanity check:
+// a scheme-less or hostless URL would only fail at the first incoming
+// mail, and the service must fail loudly at start instead.
+func TestParseDaemonRejectsBadLLMEndpoint(t *testing.T) {
+	t.Setenv(envLLMEndpoint, "")
+	for _, endpoint := range []string{"localhost:11434/v1", "ftp://llm.example.org", "https://", "https:///v1"} {
+		if _, err := ParseDaemon(daemonArgs("--llm-endpoint", endpoint, "--llm-model", "m"), &strings.Builder{}); err == nil {
+			t.Errorf("LLM endpoint %q was accepted", endpoint)
+		}
+	}
+	opts, err := ParseDaemon(daemonArgs("--llm-endpoint", "http://localhost:11434/v1", "--llm-model", "m"), &strings.Builder{})
+	if err != nil {
+		t.Errorf("ParseDaemon rejected a plain-http endpoint: %v", err)
+	}
+	if opts.LLMEndpoint != "http://localhost:11434/v1" {
+		t.Errorf("LLMEndpoint = %q, want the flag value", opts.LLMEndpoint)
+	}
+}
+
 // TestParseDaemonVersion keeps --version working.
 func TestParseDaemonVersion(t *testing.T) {
 	_, err := ParseDaemon([]string{"--version"}, &strings.Builder{})
 	if !errors.Is(err, ErrVersion) {
 		t.Errorf("err = %v, want ErrVersion", err)
+	}
+}
+
+// TestParseDaemonLLMEnvironment checks the LLM env fallbacks: endpoint,
+// model, key and prompt all come from the environment, and a flag wins.
+func TestParseDaemonLLMEnvironment(t *testing.T) {
+	t.Setenv(envLLMEndpoint, "https://llm.example.org/v1")
+	t.Setenv(envLLMModel, "test-model")
+	t.Setenv(envLLMAPIKey, "aus-der-umgebung")
+	t.Setenv(envLLMPrompt, "Korrigiere den Text.")
+
+	opts, err := ParseDaemon(daemonArgs(), &strings.Builder{})
+	if err != nil {
+		t.Fatalf("ParseDaemon: %v", err)
+	}
+	if opts.LLMEndpoint != "https://llm.example.org/v1" || opts.LLMModel != "test-model" ||
+		opts.LLMAPIKey != "aus-der-umgebung" || opts.LLMPrompt != "Korrigiere den Text." {
+		t.Errorf("LLM env values not used: %+v", opts)
+	}
+
+	// Flags win over the environment.
+	opts, err = ParseDaemon(daemonArgs("--llm-endpoint", "https://flag.example.org/v1"), &strings.Builder{})
+	if err != nil {
+		t.Fatalf("ParseDaemon: %v", err)
+	}
+	if opts.LLMEndpoint != "https://flag.example.org/v1" {
+		t.Errorf("LLMEndpoint = %q, want the flag to win over the env", opts.LLMEndpoint)
+	}
+}
+
+// TestParseDaemonLLMNeedsEndpointAndModel checks the pair rule: the pass
+// is off when neither is set, and one without the other is an error.
+func TestParseDaemonLLMNeedsEndpointAndModel(t *testing.T) {
+	t.Setenv(envLLMEndpoint, "")
+	t.Setenv(envLLMModel, "")
+
+	if _, err := ParseDaemon(daemonArgs(), &strings.Builder{}); err != nil {
+		t.Errorf("ParseDaemon without LLM flags failed: %v", err)
+	}
+	if _, err := ParseDaemon(daemonArgs("--llm-endpoint", "https://llm.example.org/v1", "--llm-model", "m"), &strings.Builder{}); err != nil {
+		t.Errorf("ParseDaemon with both LLM flags failed: %v", err)
+	}
+	if _, err := ParseDaemon(daemonArgs("--llm-endpoint", "https://llm.example.org/v1"), &strings.Builder{}); err == nil {
+		t.Error("--llm-endpoint without --llm-model was accepted")
+	}
+	if _, err := ParseDaemon(daemonArgs("--llm-model", "m"), &strings.Builder{}); err == nil {
+		t.Error("--llm-model without --llm-endpoint was accepted")
 	}
 }

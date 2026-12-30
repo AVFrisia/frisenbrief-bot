@@ -305,6 +305,155 @@ func TestForwardCarriesOriginalAndConverted(t *testing.T) {
 	}
 }
 
+// fakeImprover stands in for the LLM: it can change the text, fail, or
+// leave it alone, and records what it was asked about.
+type fakeImprover struct {
+	// edit transforms the document it receives; nil keeps it unchanged.
+	edit  func(string) string
+	err   error
+	calls int
+	last  string
+}
+
+func (f *fakeImprover) Improve(_ context.Context, latex []byte) (string, error) {
+	f.calls++
+	f.last = string(latex)
+	if f.err != nil {
+		return "", f.err
+	}
+	if f.edit == nil {
+		return string(latex), nil
+	}
+	return f.edit(string(latex)), nil
+}
+
+// attachmentOf returns the attachment named name from the mail.
+func attachmentOf(mail *forward.Mail, name string) forward.Attachment {
+	for _, att := range mail.Attachments {
+		if att.Name == name {
+			return att
+		}
+	}
+	return forward.Attachment{}
+}
+
+// TestForwardShowsDiffWhenImproved checks the LLM pass end to end: the
+// improved text replaces the converted one, the mail body carries a
+// unified diff of the change, and the metadata header stays at the top
+// of the attached file.
+func TestForwardShowsDiffWhenImproved(t *testing.T) {
+	msg := frisenbrief(3)
+	sender := newFakeSender()
+	improver := &fakeImprover{edit: func(s string) string { return s + "\nKorrigiert." }}
+	d, _ := newTestDaemon(t, Options{
+		Recipient: "frisenbrief@avfrisia.de",
+		Improver:  improver,
+		LLMModel:  "test-model",
+	}, sender)
+
+	if err := d.forward(context.Background(), msg, "frisenbrief@avfrisia.de"); err != nil {
+		t.Fatalf("forward: %v", err)
+	}
+	if len(sender.mails) != 1 {
+		t.Fatalf("forwarded %d mails, want 1", len(sender.mails))
+	}
+	// The model must never see the editor metadata.
+	if strings.Contains(improver.last, "% Von:") || strings.Contains(improver.last, "% Betreff:") {
+		t.Errorf("the LLM saw the editor metadata: %q", improver.last)
+	}
+	mail := sender.mails[0]
+	if !strings.Contains(mail.Body, "Grammar and spelling were improved") {
+		t.Errorf("body does not announce the LLM changes: %q", mail.Body)
+	}
+	if !strings.Contains(mail.Body, "--- a/notizen.tex") || !strings.Contains(mail.Body, "+++ b/notizen.tex") {
+		t.Errorf("body does not carry the diff file labels: %q", mail.Body)
+	}
+	if !strings.Contains(mail.Body, "+Korrigiert.") {
+		t.Errorf("body does not show the change: %q", mail.Body)
+	}
+	if !strings.Contains(mail.Body, "@@ ") {
+		t.Errorf("body does not carry a unified diff header: %q", mail.Body)
+	}
+	if !strings.Contains(mail.Body, "+% Processed by test-model") {
+		t.Errorf("body does not show the processed-by notice: %q", mail.Body)
+	}
+	// The attached .tex file is the improved text, metadata and the
+	// processed-by notice first.
+	tex := attachmentOf(mail, "notizen.tex")
+	if !strings.Contains(string(tex.Content), "Korrigiert.") {
+		t.Errorf("the attached file does not carry the improved text: %q", tex.Content)
+	}
+	if !strings.HasPrefix(string(tex.Content),
+		"% Von: Erika Musterfrau\r\n% Betreff: Wattbericht 3\r\n% Processed by test-model\r\n") {
+		t.Errorf("the metadata header and notice did not survive the LLM pass: %q", string(tex.Content[:96]))
+	}
+}
+
+// TestForwardOmitsDiffWithoutLLMChanges checks the iff rule: when the
+// LLM changes nothing, the body stays exactly as it was before and the
+// file is not stamped either.
+func TestForwardOmitsDiffWithoutLLMChanges(t *testing.T) {
+	msg := frisenbrief(3)
+	sender := newFakeSender()
+	d, _ := newTestDaemon(t, Options{
+		Recipient: "frisenbrief@avfrisia.de",
+		Improver:  &fakeImprover{},
+		LLMModel:  "test-model",
+	}, sender)
+
+	if err := d.forward(context.Background(), msg, "frisenbrief@avfrisia.de"); err != nil {
+		t.Fatalf("forward: %v", err)
+	}
+	mail := sender.mails[0]
+	if strings.Contains(mail.Body, "Grammar and spelling") || strings.Contains(mail.Body, "--- ") {
+		t.Errorf("an unchanged text produced a diff section: %q", mail.Body)
+	}
+	if strings.Contains(string(attachmentOf(mail, "notizen.tex").Content), "Processed by") {
+		t.Errorf("an unchanged text was stamped anyway")
+	}
+	// The metadata header is important: every converted file carries it,
+	// changed or not.
+	if !strings.HasPrefix(string(attachmentOf(mail, "notizen.tex").Content),
+		"% Von: Erika Musterfrau\r\n% Betreff: Wattbericht 3\r\n") {
+		t.Errorf("the unchanged file lost its metadata header: %q", attachmentOf(mail, "notizen.tex").Content[:60])
+	}
+}
+
+// TestForwardKeepsOriginalTextOnLLMFailure checks the fail-open rule: a
+// failing LLM is a warning, the un-improved text is forwarded and the
+// mail goes out as if the pass were off.
+func TestForwardKeepsOriginalTextOnLLMFailure(t *testing.T) {
+	msg := frisenbrief(3)
+	sender := newFakeSender()
+	d, _ := newTestDaemon(t, Options{
+		Recipient: "frisenbrief@avfrisia.de",
+		Improver:  &fakeImprover{err: errors.New("endpoint down")},
+		LLMModel:  "test-model",
+	}, sender)
+
+	if err := d.forward(context.Background(), msg, "frisenbrief@avfrisia.de"); err != nil {
+		t.Fatalf("forward: %v", err)
+	}
+	if len(sender.mails) != 1 {
+		t.Fatalf("forwarded %d mails, want 1 (the failure must not stop the mail)", len(sender.mails))
+	}
+	mail := sender.mails[0]
+	if strings.Contains(mail.Body, "Grammar and spelling") {
+		t.Errorf("a failed LLM pass still announced changes: %q", mail.Body)
+	}
+	if strings.Contains(string(attachmentOf(mail, "notizen.tex").Content), "Korrigiert.") {
+		t.Errorf("the failed pass changed the attachment anyway")
+	}
+	if strings.Contains(string(attachmentOf(mail, "notizen.tex").Content), "Processed by") {
+		t.Errorf("the failed pass stamped the attachment anyway")
+	}
+	// A failing LLM must not cost the file its metadata header either.
+	if !strings.HasPrefix(string(attachmentOf(mail, "notizen.tex").Content),
+		"% Von: Erika Musterfrau\r\n% Betreff: Wattbericht 3\r\n") {
+		t.Errorf("the file lost its metadata header on LLM failure: %q", attachmentOf(mail, "notizen.tex").Content[:60])
+	}
+}
+
 // TestForwardReplyToPrefersReplyToHeader checks the address the answers
 // go to: Reply-To wins over From.
 func TestForwardReplyToPrefersReplyToHeader(t *testing.T) {
