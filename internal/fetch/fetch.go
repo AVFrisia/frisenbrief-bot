@@ -81,6 +81,13 @@ type Message struct {
 	References  string // original References header, verbatim
 	Date        string // raw Date header, empty when missing
 	Attachments []Attachment
+	// HTMLBody and TextBody hold the mail's text parts, decoded to
+	// plain bytes: HTMLBody carries the first text/html part, TextBody
+	// the first text/plain part. They are what a body submission — an
+	// attachment-less mail whose body itself is the article — is built
+	// from; both are nil when the mail has no text part.
+	HTMLBody []byte
+	TextBody []byte
 }
 
 // dial connects with implicit TLS and adds the default port if needed.
@@ -275,6 +282,24 @@ func parseMessage(raw []byte) (*Message, error) {
 			filename = headerFilename(header.Header)
 		}
 		if filename == "" {
+			// A text part without a filename is the mail body. The
+			// first HTML and the first plain part are kept: body
+			// submissions prefer the HTML variant and fall back to the
+			// plain one. Every other anonymous part is dropped.
+			switch bodyMediaType(part.Header.Get("Content-Type")) {
+			case "text/html":
+				if msg.HTMLBody == nil {
+					if msg.HTMLBody, err = io.ReadAll(part.Body); err != nil {
+						return nil, fmt.Errorf("could not read the HTML body: %w", err)
+					}
+				}
+			case "text/plain":
+				if msg.TextBody == nil {
+					if msg.TextBody, err = io.ReadAll(part.Body); err != nil {
+						return nil, fmt.Errorf("could not read the plain body: %w", err)
+					}
+				}
+			}
 			continue
 		}
 
@@ -285,6 +310,20 @@ func parseMessage(raw []byte) (*Message, error) {
 		msg.Attachments = append(msg.Attachments, Attachment{Filename: filename, Content: content})
 	}
 	return msg, nil
+}
+
+// bodyMediaType returns the media type of a message part's
+// Content-Type header. A missing or unparsable header means plain text:
+// RFC 5322 defaults a body to text/plain in the us-ascii charset.
+func bodyMediaType(contentType string) string {
+	if contentType == "" {
+		return "text/plain"
+	}
+	mediaType, _, err := mime.ParseMediaType(contentType)
+	if err != nil {
+		return "text/plain"
+	}
+	return mediaType
 }
 
 // recipientHeaderOrder lists the headers the forward target is derived

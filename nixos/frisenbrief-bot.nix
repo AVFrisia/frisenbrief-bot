@@ -33,6 +33,7 @@ let
     ++ lib.optionals (cfg.name != null) [ "--name=${cfg.name}" ]
     ++ lib.optionals (cfg.sentTo != null) [ "--sent-to=${cfg.sentTo}" ]
     ++ lib.optionals (cfg.recipient != null) [ "--recipient=${cfg.recipient}" ]
+    ++ [ "--body-min-words=${toString cfg.bodyMinWords}" ]
     ++ lib.optionals (cfg.llmEndpoint != null) [ "--llm-endpoint=${cfg.llmEndpoint}" ]
     ++ lib.optionals (cfg.llmModel != null) [ "--llm-model=${cfg.llmModel}" ]
     ++ lib.optionals (cfg.llmPrompt != null) [ "--llm-prompt=${cfg.llmPrompt}" ]
@@ -103,6 +104,16 @@ in
       default = null;
       example = "redaktion@avfrisia.de";
       description = "Address every converted mail is forwarded to. Unset: each mail is answered on its own recipient address.";
+    };
+
+    bodyMinWords = lib.mkOption {
+      type = lib.types.int;
+      default = 100;
+      description = ''
+        Mail bodies with at least this many words are converted like
+        attachments when the mail has no attachments. 0 disables the
+        body pass: attachment-less mails are always skipped.
+      '';
     };
 
     llmEndpoint = lib.mkOption {
