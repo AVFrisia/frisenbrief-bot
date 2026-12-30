@@ -76,6 +76,39 @@ func TestParseDaemonDefaults(t *testing.T) {
 	}
 }
 
+// TestParseDaemonBodyMinWords checks the body threshold flag: the body
+// pass is on at 100 words by default, 0 disables it and a negative
+// value is a typo that must fail loudly.
+func TestParseDaemonBodyMinWords(t *testing.T) {
+	opts, err := ParseDaemon(daemonArgs(), &strings.Builder{})
+	if err != nil {
+		t.Fatalf("ParseDaemon: %v", err)
+	}
+	if opts.BodyMinWords != 100 {
+		t.Errorf("BodyMinWords = %d, want the default 100", opts.BodyMinWords)
+	}
+
+	opts, err = ParseDaemon(daemonArgs("--body-min-words", "150"), &strings.Builder{})
+	if err != nil {
+		t.Fatalf("ParseDaemon: %v", err)
+	}
+	if opts.BodyMinWords != 150 {
+		t.Errorf("BodyMinWords = %d, want 150", opts.BodyMinWords)
+	}
+
+	opts, err = ParseDaemon(daemonArgs("--body-min-words", "0"), &strings.Builder{})
+	if err != nil {
+		t.Fatalf("ParseDaemon: %v", err)
+	}
+	if opts.BodyMinWords != 0 {
+		t.Errorf("BodyMinWords = %d, want 0 (body pass disabled)", opts.BodyMinWords)
+	}
+
+	if _, err = ParseDaemon(daemonArgs("--body-min-words", "-1"), &strings.Builder{}); err == nil {
+		t.Error("a negative --body-min-words was accepted")
+	}
+}
+
 // TestParseDaemonFlags checks that every flag is honored, including the
 // recipient falling back to --sent-to only when unset.
 func TestParseDaemonFlags(t *testing.T) {

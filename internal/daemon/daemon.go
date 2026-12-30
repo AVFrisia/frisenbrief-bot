@@ -61,6 +61,11 @@ type Options struct {
 	// Empty derives the target from each mail's own recipient headers,
 	// so the reply reaches the address the sender used.
 	Recipient string
+	// BodyMinWords is the smallest mail body that counts as a
+	// submission when the mail has no attachments: the body itself is
+	// converted to LaTeX like an attachment would be. Zero disables the
+	// body pass, so attachment-less mails are always skipped.
+	BodyMinWords int
 	// Improver polishes every converted document with an LLM; the mail
 	// body then shows a diff of what changed. Nil disables the pass.
 	Improver Improver
@@ -241,7 +246,7 @@ func (d *Daemon) cycle(ctx context.Context, folder string, box Mailbox, uidValid
 		return err
 	}
 	for _, msg := range batch.Messages {
-		if len(msg.Attachments) == 0 {
+		if len(msg.Attachments) == 0 && !d.bodyQualifies(msg) {
 			slog.Info("mail without attachments skipped", "folder", folder, "uid", msg.UID, "subject", msg.Subject)
 		} else if reason := d.skipReason(msg); reason != "" {
 			slog.Info("mail skipped", "folder", folder, "uid", msg.UID, "subject", msg.Subject, "reason", reason)
@@ -265,6 +270,17 @@ func (d *Daemon) cycle(ctx context.Context, folder string, box Mailbox, uidValid
 		}
 	}
 	return nil
+}
+
+// bodyQualifies reports whether an attachment-less mail is a body
+// submission: the body pass is on and the mail body carries at least
+// BodyMinWords words, counted like a reader would. Attachment mails
+// never qualify — their attachments are the submission.
+func (d *Daemon) bodyQualifies(msg *fetch.Message) bool {
+	if d.opts.BodyMinWords <= 0 {
+		return false
+	}
+	return process.BodyWords(msg) >= d.opts.BodyMinWords
 }
 
 // advance stores the watermark and persists it. A failed save is logged:
@@ -332,6 +348,14 @@ func (d *Daemon) forward(ctx context.Context, msg *fetch.Message, to string) err
 	slog.Info("processing mail", "folder", msg.Folder, "uid", msg.UID,
 		"sender", msg.Sender, "subject", msg.Subject)
 	files := process.Convert(msg)
+	// A body submission has no attachments: the mail body itself is the
+	// contribution and becomes the document, converted like an
+	// attachment would be.
+	if len(msg.Attachments) == 0 {
+		if file, ok := process.ConvertBody(msg); ok {
+			files = append(files, file)
+		}
+	}
 	for i, file := range files {
 		files[i].Content = process.Touchup(file.Name, file.Content)
 	}
@@ -344,7 +368,7 @@ func (d *Daemon) forward(ctx context.Context, msg *fetch.Message, to string) err
 		files[i].Content = append([]byte(head), file.Content...)
 	}
 
-	attachments := make([]forward.Attachment, 0, len(msg.Attachments)+len(files))
+	attachments := make([]forward.Attachment, 0, len(msg.Attachments)+len(files)+1)
 	for i, att := range msg.Attachments {
 		name := att.Filename
 		if name == "" {
@@ -353,6 +377,13 @@ func (d *Daemon) forward(ctx context.Context, msg *fetch.Message, to string) err
 			name = fmt.Sprintf("anhang-%d", i+1)
 		}
 		attachments = append(attachments, forward.Attachment{Name: name, Content: att.Content})
+	}
+	if len(msg.Attachments) == 0 {
+		// The extracted body travels with the reply like the original
+		// attachments do, so the editors keep the exact source.
+		if name, content, ok := process.OriginalBody(msg); ok {
+			attachments = append(attachments, forward.Attachment{Name: name, Content: content})
+		}
 	}
 	for _, file := range files {
 		attachments = append(attachments, forward.Attachment{Name: file.Name, Content: file.Content})
@@ -438,8 +469,14 @@ func body(msg *fetch.Message, diffs []string) string {
 	if date == "" {
 		date = "unknown"
 	}
+	// Body submissions have no attachments: the note names the mail
+	// text as what was converted.
+	what := "The attachments of this mail were automatically converted to LaTeX and are attached in addition.\r\n"
+	if len(msg.Attachments) == 0 {
+		what = "The text of this mail was automatically converted to LaTeX and is attached in addition.\r\n"
+	}
 	text := fmt.Sprintf(
-		"The attachments of this mail were automatically converted to LaTeX and are attached in addition.\r\n\r\n"+
+		what+"\r\n"+
 			"Original sender: %s\r\n"+
 			"Original date of receipt: %s\r\n",
 		msg.Sender, date)

@@ -4,7 +4,8 @@ Notes for AI coding agents working on this repository.
 
 ## Project
 
-Frisenbrief-Bot watches IMAP folders and converts the attachments of every new mail to LaTeX — optionally corrected for grammar and spelling by an LLM — then answers the mail with the originals plus the converted files. It has a single mode: the daemon
+Frisenbrief-Bot watches IMAP folders and converts the attachments of every new mail to LaTeX — optionally corrected for grammar and spelling by an LLM — then answers the mail with the originals plus the converted files.
+Attachment-less mails count as body submissions when their body carries at least `--body-min-words` words (default 100, `0` off): the body itself — HTML part preferred, plain text otherwise — is converted like an attachment, and the extracted original body travels with the reply. It has a single mode: the daemon
 (`internal/daemon` watches the configured folders with one persistent IMAP connection each (`internal/fetch` session: incremental UID fetch + IMAP IDLE with poll fallback), converts in memory via `process.Convert`, and answers every new mail via `internal/forward` (SMTP, same host and credentials as IMAP).
 Without `--recipient` each mail is answered on the address its own recipient headers name (To first, then Cc, Resent-To, Delivered-To, X-Original-To — `fetch.Message.Recipients`, assembled in that order), so a bot on a group inbox answers exactly the group inbox the sender used; `--recipient` forces one fixed target.
 `--sent-to` is an optional recipient filter, empty by default (every mail is processed).

@@ -92,17 +92,18 @@ func runDaemon(args []string) error {
 		slog.Info("LLM pass enabled", "endpoint", opts.LLMEndpoint, "model", opts.LLMModel)
 	}
 	d := daemon.New(daemon.Options{
-		Host:      opts.Host,
-		Email:     opts.Email,
-		Password:  opts.Password,
-		Name:      opts.Name,
-		SentTo:    opts.SentTo,
-		Recipient: opts.Recipient,
-		Improver:  improver,
-		LLMModel:  opts.LLMModel,
-		Folders:   opts.Folders,
-		Interval:  opts.Interval,
-		Debug:     opts.Debug,
+		Host:         opts.Host,
+		Email:        opts.Email,
+		Password:     opts.Password,
+		Name:         opts.Name,
+		SentTo:       opts.SentTo,
+		Recipient:    opts.Recipient,
+		BodyMinWords: opts.BodyMinWords,
+		Improver:     improver,
+		LLMModel:     opts.LLMModel,
+		Folders:      opts.Folders,
+		Interval:     opts.Interval,
+		Debug:        opts.Debug,
 	}, store, sender)
 	if err := d.Run(ctx); err != nil && !errors.Is(err, context.Canceled) {
 		return fmt.Errorf("daemon exited: %w", err)

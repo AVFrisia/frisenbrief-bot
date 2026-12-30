@@ -179,6 +179,97 @@ func TestCycleAdvancesPastAttachmentless(t *testing.T) {
 	}
 }
 
+// bodySubmission builds an attachment-less mail whose body itself is the
+// contribution: words words of plain text, ready for the body pass.
+func bodySubmission(uid uint32, words int) *fetch.Message {
+	msg := frisenbrief(uid)
+	msg.Attachments = nil
+	text := make([]string, words)
+	for i := range text {
+		text[i] = "Wattwort"
+	}
+	msg.TextBody = []byte(strings.Join(text, " "))
+	return msg
+}
+
+// TestCycleForwardsBodySubmission checks the body pass end to end: an
+// attachment-less mail whose body reaches the word threshold is
+// converted like an attachment submission — the converted .tex and the
+// extracted original body travel with the reply, and the note names the
+// mail text instead of attachments.
+func TestCycleForwardsBodySubmission(t *testing.T) {
+	sender, store := cycleOne(t, Options{BodyMinWords: 100}, bodySubmission(3, 100))
+
+	if len(sender.mails) != 1 {
+		t.Fatalf("forwarded %d mails, want 1", len(sender.mails))
+	}
+	mail := sender.mails[0]
+	if !strings.Contains(mail.Body, "The text of this mail was automatically converted to LaTeX") {
+		t.Errorf("body note does not name the mail text: %q", mail.Body)
+	}
+	// The extracted original first, then the converted .tex.
+	var names []string
+	for _, att := range mail.Attachments {
+		names = append(names, att.Name)
+	}
+	if strings.Join(names, ",") != "Wattbericht 3.txt,Wattbericht 3.tex" {
+		t.Errorf("attachments = %v, want original body + converted", names)
+	}
+	original := attachmentOf(mail, "Wattbericht 3.txt")
+	if string(original.Content) != strings.Repeat("Wattwort ", 99)+"Wattwort" {
+		t.Errorf("original body = %q, want the mail text", original.Content)
+	}
+	tex := attachmentOf(mail, "Wattbericht 3.tex")
+	if !strings.Contains(string(tex.Content), "Wattwort") {
+		t.Errorf("converted body = %q, want the text", tex.Content)
+	}
+	if !strings.HasPrefix(string(tex.Content), "% Von: Erika Musterfrau\r\n") {
+		t.Errorf("converted body does not start with the metadata header: %q", tex.Content)
+	}
+	if last, _ := store.LastUID("INBOX"); last != 3 {
+		t.Errorf("watermark = %d, want 3", last)
+	}
+}
+
+// TestCycleSkipsShortBodies checks the threshold: a body with fewer
+// words than --body-min-words is skipped and decided, like any other
+// attachment-less mail.
+func TestCycleSkipsShortBodies(t *testing.T) {
+	sender, store := cycleOne(t, Options{BodyMinWords: 100}, bodySubmission(3, 99))
+
+	if len(sender.mails) != 0 {
+		t.Errorf("short body was forwarded")
+	}
+	if last, _ := store.LastUID("INBOX"); last != 3 {
+		t.Errorf("watermark = %d, want 3 (mail was decided)", last)
+	}
+}
+
+// TestCycleBodyPassOff checks the off switch: BodyMinWords 0 skips even
+// long bodies — the pass only ever runs when configured.
+func TestCycleBodyPassOff(t *testing.T) {
+	sender, store := cycleOne(t, Options{}, bodySubmission(3, 500))
+
+	if len(sender.mails) != 0 {
+		t.Errorf("body was forwarded with the pass off")
+	}
+	if last, _ := store.LastUID("INBOX"); last != 3 {
+		t.Errorf("watermark = %d, want 3 (mail was decided)", last)
+	}
+}
+
+// TestCycleSkipsOwnBodyMails checks that the loop guards survive the
+// body pass: the bot's own long-bodied reply is not answered again.
+func TestCycleSkipsOwnBodyMails(t *testing.T) {
+	msg := bodySubmission(3, 100)
+	msg.SenderAddress = "bot@avfrisia.de"
+	sender, _ := cycleOne(t, Options{Email: "bot@avfrisia.de", BodyMinWords: 100}, msg)
+
+	if len(sender.mails) != 0 {
+		t.Errorf("the bot's own body mail was answered")
+	}
+}
+
 // TestCycleStopsAtFailedForward checks the no-loss guarantee: a mail that
 // cannot be sent holds the watermark back, and later mails of the same
 // batch are not attempted (they would be re-fetched and forwarded in the

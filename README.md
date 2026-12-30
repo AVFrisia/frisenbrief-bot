@@ -17,6 +17,8 @@ Fertige Binaries für Linux, macOS und Windows: [Releases](https://github.com/AV
 ```console
 [johannes@kirby frisenbrief-bot]$ frisenbrief-bot daemon -h
 Usage of frisenbrief-bot daemon:
+  -body-min-words int
+        mail bodies with at least this many words are converted like attachments when the mail has no attachments (0 = off) (default 100)
   -debug
         print debug messages and the IMAP traffic (password is masked)
   -email string
@@ -57,6 +59,8 @@ Der Daemon startet auch ohne den Unterbefehl `daemon` (Aufruf ohne Argumente ode
 
 `--sent-to` filtert clientseitig gegen die Empfänger-Kopfzeilen der Mail (To, Cc, Delivered-To, …), unabhängig von der SEARCH-Implementierung des Servers; leer bedeutet, dass jede Mail verarbeitet wird. `--debug` protokolliert alle Filterentscheidungen und den IMAP-Verkehr (Passwort maskiert).
 
+Mails ohne Anhänge gelten ab `--body-min-words` Wörtern (Standard 100, `0` schaltet den Durchlauf ab) als eingereichter Beitrag: Der Mailkörper selbst wird wie ein Anhang konvertiert — der HTML-Teil bevorzugt (pandoc), sonst der Plain-Text-Teil (Zeichensatzerkennung und Escaping). Die Datei trägt den Betreff als Namen; zählt der Körper zu wenig Wörter, wird die Mail wie bisher übersprungen. Zitierte Antworten („Am … schrieb …") können den Schwellwert erreichen — der Bot konvertiert sie mit.
+
 ## Daemon
 
 ### Datenfluss
@@ -69,9 +73,10 @@ flowchart TD
     STATE[("state-Datei: UIDVALIDITY und letzte UID je Ordner")]
     STATE -.->|"Wasserzeichen: nur UIDs darüber"| FETCH
     FETCH --> FILTER{"daemon: Mail verarbeiten?"}
-    FILTER -->|"nein: eigene oder Auto-Submitted-Mail, sent-to-Filter, keine Anhänge oder kein Empfänger"| SKIP["übersprungen, gilt als erledigt"]
+    FILTER -->|"nein: eigene oder Auto-Submitted-Mail, sent-to-Filter, kein Empfänger oder Körper unter der Schwellwörterzahl (--body-min-words)"| SKIP["übersprungen, gilt als erledigt"]
     SKIP --> STATE
-    FILTER -->|"ja"| CONV["process.Convert: Routing nach Dateityp (im Speicher)"]
+    FILTER -->|"ja: Anhänge"| CONV["process.Convert: Routing nach Dateityp (im Speicher)"]
+    FILTER -->|"ja: keine Anhänge, Körper trägt mindestens body-min-words Wörter"| BODY["process.ConvertBody: Mailkörper als Beitrag<br/>(HTML-Teil bevorzugt, sonst Plain-Text)"]
     CONV --> IMG["Bilder: nicht dekodieren, Original weiterleiten"]
     CONV --> TEX[".tex: unverändert"]
     CONV --> PDF[".pdf: pdftotext"]
@@ -82,6 +87,7 @@ flowchart TD
     DOC --> IND
     TXT --> IND
     PANDOC --> IND
+    BODY --> IND
     IND --> LLM{"llm: Endpoint und Model gesetzt? (--llm-endpoint, --llm-model)"}
     LLM -->|"nein"| RENDER["forward.Render: Antwort baut auf der Original-Mail auf<br/>(die Metadaten-Kopfzeile % Von:/% Betreff: wird zuletzt an jede konvertierte Datei angehängt,<br/>From ist der Bot, Reply-To und In-Reply-To/References kommen aus der Original-Mail)"]
     LLM -->|"ja"| IMPROVE["llm: Rechtschreibung und Grammatik über die Chat-Completions-API<br/>(das Modell sieht die Metadaten-Kopfzeile nie, latexindent formatiert erneut)"]
@@ -91,6 +97,7 @@ flowchart TD
     DIFF --> RENDER
     TEX -->|"Original-Anhang"| RENDER
     IMG -->|"Original-Anhang"| RENDER
+    BODY -->|"Original-Körper (Betreff.html/.txt)"| RENDER
     RENDER --> SMTP["SMTP-Versand an den Empfänger der Original-Mail<br/>(oder der feste recipient), Port 587 mit STARTTLS oder 465 mit TLS"]
     SMTP -->|"erfolgreich: Wasserzeichen rückt vor"| STATE
     SMTP -->|"Fehler: Mail wird im nächsten Intervall erneut geholt, nichts geht doppelt raus"| FETCH
@@ -99,6 +106,7 @@ flowchart TD
 - **Abruf:** IMAP IDLE mit Poll-Fallback spätestens alle `--interval`. Der Fortschritt pro Ordner (UIDVALIDITY + letzte UID) liegt in der `--state`-Datei; eine Mail gilt erst nach erfolgreichem Versand als erledigt, bei einem Fehler wird sie beim nächsten Intervall wieder geholt.
 - **Erststart und neue Ordner:** Der Daemon beginnt bei _jetzt_ – vorher eingegangene Mails und Mails aus der Zeit, in der er nicht lief, werden nicht nachgereicht.
 - **Versand:** derselbe Server und Account wie der Abruf (SMTP, Port 587 mit STARTTLS bzw. 465 mit implizitem TLS). Die Antwort baut auf der Original-Mail auf (`In-Reply-To`/`References`, `Reply-To`); `--name` setzt einen Anzeigenamen für die Absenderzeile.
+- **Beiträge im Mailkörper:** Ohne Anhänge zählt der Bot die Wörter des Körpers (Plain-Text-Teil, sonst HTML ohne Tags): ab `--body-min-words` (Standard 100, `0` = aus) wird der Körper wie ein Anhang konvertiert, und der extrahierte Originalkörper reist als `Betreff.html`/`Betreff.txt` mit in die Antwort. Zitierte Antworten zählen mit.
 - **Keine Schleifen:** Der Bot beantwortet weder seine eigenen Mails noch Mails mit `Auto-Submitted`-Kopfzeile (RFC 3834, z. B. Abwesenheitsnotizen). Mails ohne verwertbaren Empfänger werden übersprungen und als erledigt markiert.
 
 ### Optionaler LLM-Durchlauf
@@ -154,7 +162,7 @@ services.frisenbrief-bot = {
 };
 ```
 
-`environmentFile` ist Pflicht (Format wie oben). Die übrigen Optionen (`name`, `sentTo`, `recipient`, `llmEndpoint`, `llmModel`, `llmPrompt`, `folders`, `interval`, `smtpPort`, `statePath`, `debug`, `extraOptions`) entsprechen den Daemon-Flags. Das Modul legt die Konverter (`pandoc`, `antiword`, `pdftotext`, `latexindent`) auf den Dienst-PATH.
+`environmentFile` ist Pflicht (Format wie oben). Die übrigen Optionen (`name`, `sentTo`, `recipient`, `bodyMinWords`, `llmEndpoint`, `llmModel`, `llmPrompt`, `folders`, `interval`, `smtpPort`, `statePath`, `debug`, `extraOptions`) entsprechen den Daemon-Flags. Das Modul legt die Konverter (`pandoc`, `antiword`, `pdftotext`, `latexindent`) auf den Dienst-PATH.
 
 Das Paket gibt es auch ohne Modul: `nix build github:AVFrisia/frisenbrief-bot#frisenbrief-bot`.
 

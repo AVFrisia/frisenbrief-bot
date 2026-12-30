@@ -52,9 +52,10 @@ const CommandDaemon = "daemon"
 // defaults of the daemon flags. The state file lives next to the working
 // directory so a systemd unit can point --state at /var/lib explicitly.
 const (
-	defaultInterval  = 5 * time.Minute
-	defaultSMTPPort  = 587
-	defaultStatePath = "frisenbrief-bot.state.json"
+	defaultInterval     = 5 * time.Minute
+	defaultSMTPPort     = 587
+	defaultStatePath    = "frisenbrief-bot.state.json"
+	defaultBodyMinWords = 100
 )
 
 // Split splits args into a subcommand and the flags that follow it. The
@@ -90,6 +91,11 @@ type DaemonOptions struct {
 	// Recipient is the address every converted mail is forwarded to.
 	// Empty derives the target from each mail's own recipient headers.
 	Recipient string
+	// BodyMinWords is the smallest mail body that counts as a
+	// submission when the mail has no attachments: the body itself is
+	// converted to LaTeX like an attachment would be. Zero disables the
+	// body pass, so attachment-less mails are always skipped.
+	BodyMinWords int
 	// LLMEndpoint and LLMModel turn on the optional LLM pass: every
 	// converted document is sent to the OpenAI-compatible endpoint and
 	// the corrected answer replaces the text when it differs. Both must
@@ -130,6 +136,7 @@ func ParseDaemon(args []string, out io.Writer) (DaemonOptions, error) {
 	fs.StringVar(&opts.Name, "name", "", "display name for the outgoing mails (empty = only the address)")
 	fs.StringVar(&opts.SentTo, "sent-to", "", "address an incoming mail must name to be processed (empty = every mail is processed)")
 	fs.StringVar(&opts.Recipient, "recipient", "", "address the converted mails are sent to (empty = the mail's own recipient address)")
+	fs.IntVar(&opts.BodyMinWords, "body-min-words", defaultBodyMinWords, "mail bodies with at least this many words are converted like attachments when the mail has no attachments (0 = off)")
 	fs.StringVar(&opts.LLMEndpoint, "llm-endpoint", "", "base URL of an OpenAI-compatible endpoint for the optional grammar pass, e.g. https://api.openai.com/v1 (alternatively the environment variable "+envLLMEndpoint+")")
 	fs.StringVar(&opts.LLMModel, "llm-model", "", "model identifier for the LLM pass (required with --llm-endpoint) (alternatively the environment variable "+envLLMModel+")")
 	fs.StringVar(&opts.LLMAPIKey, "llm-api-key", "", "API key for the LLM endpoint (alternatively the environment variable "+envLLMAPIKey+")")
@@ -191,6 +198,11 @@ func ParseDaemon(args []string, out io.Writer) (DaemonOptions, error) {
 	}
 	if opts.Interval <= 0 {
 		return DaemonOptions{}, fmt.Errorf("the poll interval must be greater than 0, but is %s", opts.Interval)
+	}
+	// A negative word threshold is a typo: 0 disables the body pass, a
+	// positive number enables it.
+	if opts.BodyMinWords < 0 {
+		return DaemonOptions{}, fmt.Errorf("the body word threshold must not be negative, but is %d", opts.BodyMinWords)
 	}
 	// The LLM pass is on only when endpoint and model are both set; one
 	// without the other is a typo and must fail loudly instead of

@@ -111,6 +111,7 @@
                       email = "bot@avfrisia.de";
                       name = "Frisenbrief-Bot";
                       recipient = "redaktion@avfrisia.de";
+                      bodyMinWords = 120;
                       llmEndpoint = "https://llm.example.org/v1";
                       llmModel = "test-model";
                       llmPrompt = "Fix spelling.";
@@ -132,6 +133,7 @@
                 grep -q 'ExecStart=.*--host=mail.example.org' "$unit"
                 grep -q 'ExecStart=.*--name=Frisenbrief-Bot' "$unit"
                 grep -q 'ExecStart=.*--recipient=redaktion@avfrisia.de' "$unit"
+                grep -q 'ExecStart=.*--body-min-words=120' "$unit"
                 grep -q 'ExecStart=.*--llm-endpoint=https://llm.example.org/v1' "$unit"
                 grep -q 'ExecStart=.*--llm-model=test-model' "$unit"
                 grep -q 'ExecStart=.*--llm-prompt=Fix' "$unit"
