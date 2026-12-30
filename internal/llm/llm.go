@@ -174,11 +174,11 @@ func stripFences(s string) string {
 		return s
 	}
 	// Drop the fence line with its info string ("```latex").
-	if i := strings.IndexByte(s, '\n'); i < 0 {
+	i := strings.IndexByte(s, '\n')
+	if i < 0 {
 		return "" // a lone fence, no content at all
-	} else {
-		s = s[i+1:]
 	}
+	s = s[i+1:]
 	s = strings.TrimSuffix(strings.TrimSpace(s), "```")
 	return strings.TrimSpace(s)
 }
