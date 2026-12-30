@@ -306,16 +306,18 @@ func TestForwardCarriesOriginalAndConverted(t *testing.T) {
 }
 
 // fakeImprover stands in for the LLM: it can change the text, fail, or
-// leave it alone, and records how often it was asked.
+// leave it alone, and records what it was asked about.
 type fakeImprover struct {
 	// edit transforms the document it receives; nil keeps it unchanged.
 	edit  func(string) string
 	err   error
 	calls int
+	last  string
 }
 
 func (f *fakeImprover) Improve(_ context.Context, latex []byte) (string, error) {
 	f.calls++
+	f.last = string(latex)
 	if f.err != nil {
 		return "", f.err
 	}
@@ -342,9 +344,10 @@ func attachmentOf(mail *forward.Mail, name string) forward.Attachment {
 func TestForwardShowsDiffWhenImproved(t *testing.T) {
 	msg := frisenbrief(3)
 	sender := newFakeSender()
+	improver := &fakeImprover{edit: func(s string) string { return s + "\nKorrigiert." }}
 	d, _ := newTestDaemon(t, Options{
 		Recipient: "frisenbrief@avfrisia.de",
-		Improver:  &fakeImprover{edit: func(s string) string { return s + "\nKorrigiert." }},
+		Improver:  improver,
 		LLMModel:  "test-model",
 	}, sender)
 
@@ -353,6 +356,10 @@ func TestForwardShowsDiffWhenImproved(t *testing.T) {
 	}
 	if len(sender.mails) != 1 {
 		t.Fatalf("forwarded %d mails, want 1", len(sender.mails))
+	}
+	// The model must never see the editor metadata.
+	if strings.Contains(improver.last, "% Von:") || strings.Contains(improver.last, "% Betreff:") {
+		t.Errorf("the LLM saw the editor metadata: %q", improver.last)
 	}
 	mail := sender.mails[0]
 	if !strings.Contains(mail.Body, "Grammar and spelling were improved") {
@@ -404,6 +411,12 @@ func TestForwardOmitsDiffWithoutLLMChanges(t *testing.T) {
 	if strings.Contains(string(attachmentOf(mail, "notizen.tex").Content), "Processed by") {
 		t.Errorf("an unchanged text was stamped anyway")
 	}
+	// The metadata header is important: every converted file carries it,
+	// changed or not.
+	if !strings.HasPrefix(string(attachmentOf(mail, "notizen.tex").Content),
+		"% Von: Erika Musterfrau\r\n% Betreff: Wattbericht 3\r\n") {
+		t.Errorf("the unchanged file lost its metadata header: %q", attachmentOf(mail, "notizen.tex").Content[:60])
+	}
 }
 
 // TestForwardKeepsOriginalTextOnLLMFailure checks the fail-open rule: a
@@ -433,6 +446,11 @@ func TestForwardKeepsOriginalTextOnLLMFailure(t *testing.T) {
 	}
 	if strings.Contains(string(attachmentOf(mail, "notizen.tex").Content), "Processed by") {
 		t.Errorf("the failed pass stamped the attachment anyway")
+	}
+	// A failing LLM must not cost the file its metadata header either.
+	if !strings.HasPrefix(string(attachmentOf(mail, "notizen.tex").Content),
+		"% Von: Erika Musterfrau\r\n% Betreff: Wattbericht 3\r\n") {
+		t.Errorf("the file lost its metadata header on LLM failure: %q", attachmentOf(mail, "notizen.tex").Content[:60])
 	}
 }
 

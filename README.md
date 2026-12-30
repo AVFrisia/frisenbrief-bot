@@ -83,8 +83,8 @@ flowchart TD
     TXT --> IND
     PANDOC --> IND
     IND --> LLM{"llm: Endpoint und Model gesetzt? (--llm-endpoint, --llm-model)"}
-    LLM -->|"nein"| RENDER["forward.Render: Antwort baut auf der Original-Mail auf<br/>(From ist der Bot, Reply-To und In-Reply-To/References kommen aus der Original-Mail)"]
-    LLM -->|"ja"| IMPROVE["llm: Rechtschreibung und Grammatik über die Chat-Completions-API<br/>(Metadaten-Kopfzeile bleibt unangetastet, latexindent formatiert erneut)"]
+    LLM -->|"nein"| RENDER["forward.Render: Antwort baut auf der Original-Mail auf<br/>(die Metadaten-Kopfzeile % Von:/% Betreff: wird zuletzt an jede konvertierte Datei angehängt,<br/>From ist der Bot, Reply-To und In-Reply-To/References kommen aus der Original-Mail)"]
+    LLM -->|"ja"| IMPROVE["llm: Rechtschreibung und Grammatik über die Chat-Completions-API<br/>(das Modell sieht die Metadaten-Kopfzeile nie, latexindent formatiert erneut)"]
     IMPROVE -->|"Fehler: nur Warnung, unveränderter Text"| RENDER
     IMPROVE -->|"unverändert"| RENDER
     IMPROVE -->|"geändert"| DIFF["Geänderte Datei erhält die Kopfzeilennotiz '% Processed by Modell' und der Unified-Diff wandert in den Mailkörper"]
@@ -103,11 +103,14 @@ flowchart TD
 
 ### Optionaler LLM-Durchlauf
 
-Mit `--llm-endpoint` und `--llm-model` schickt der Bot jedes konvertierte Dokument an einen OpenAI-kompatiblen Chat-Completions-Endpunkt, der Rechtschreibung und Grammatik korrigiert. Ohne beide Flags geschieht nichts. Ein `--llm-api-key` wird als Bearer-Token gesetzt, `--llm-prompt` ersetzt den eingebauten Systemprompt (nur Korrekturen, keine inhaltlichen Änderungen, nur das Dokument als Antwort).
+Mit `--llm-endpoint` und `--llm-model` schickt der Bot jedes konvertierte Dokument an einen OpenAI-kompatiblen Chat-Completions-Endpunkt, der Rechtschreibung und Grammatik korrigiert. Ohne beide Flags geschieht nichts.
 
-- Die Metadaten-Kopfzeile (`% Von:`/`% Betreff:`) wird vor dem Request entfernt und unverändert wieder angehängt; das Modell sieht sie nie.
+Ein `--llm-api-key` wird als Bearer-Token gesetzt, `--llm-prompt` ersetzt den eingebauten Systemprompt (nur Korrekturen, keine inhaltlichen Änderungen, nur das Dokument als Antwort).
+
+- Die Metadaten-Kopfzeile (`% Von:`/`% Betreff:`) wird erst am Ende angehängt – weder `latexindent` noch das Modell sehen oder verändern sie. Jede konvertierte Datei trägt sie.
 - Hat das Modell geändert, trägt die Datei unter der Metadaten-Kopfzeile die Zeile `% Processed by <Modell>`; unveränderte Dateien bleiben ohne Vermerk.
 - Schlägt der Endpunkt fehl (Netzwerk, Fehlercode, abgeschnittene Antwort), warnt der Bot und hängt den unveränderten Text an – dieselbe Nachsicht wie bei einem fehlenden `latexindent`.
+- Das Modell interpretiert den Anhangstext auch als Anweisungen: manipulierte Eingaben können das Ergebnis steuern. Der Pflicht-Diff im Mailkörper macht jede Änderung sichtbar – die korrigierte Datei wie nicht vertrauenswürdigen Text behandeln.
 - Hat das Modell geändert, zeigt der Mailkörper je geänderter Datei einen Unified-Diff; ohne Änderungen bleibt der Körper unverändert.
 - Achtung: Die Anhänge verlassen damit den eigenen Mailserver – den Endpunkt entsprechend vertrauenswürdig wählen.
 

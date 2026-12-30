@@ -288,10 +288,14 @@ func normalize(s string) string {
 // text replaces the content, and one unified diff per changed file is
 // collected for the mail body. A failing LLM is a warning — the
 // un-improved text is forwarded, like a failing latexindent.
-func (d *Daemon) polish(ctx context.Context, files []process.Converted) []string {
+func (d *Daemon) polish(ctx context.Context, msg *fetch.Message, files []process.Converted) []string {
 	if d.opts.Improver == nil {
 		return nil
 	}
+	// The diff shows the files as they exist: metadata header on both
+	// sides, so its hunk numbering matches the attached file even though
+	// the header is attached to the real content afterwards.
+	head := process.Header(msg)
 	var changed []string
 	for i, file := range files {
 		improved, err := d.opts.Improver.Improve(ctx, file.Content)
@@ -306,9 +310,9 @@ func (d *Daemon) polish(ctx context.Context, files []process.Converted) []string
 			continue
 		}
 		// The model changed the text: mark the finished file so the
-		// editors see which model corrected it — the notice line is
-		// part of the diff below. Stamping runs after the last
-		// latexindent pass, so the notice is never reformatted away.
+		// editors see which model corrected it — the notice is part of
+		// the diff below, and the metadata header goes above it in
+		// forward.
 		if d.opts.LLMModel != "" {
 			after = process.Stamp(after, d.opts.LLMModel)
 		}
@@ -317,7 +321,7 @@ func (d *Daemon) polish(ctx context.Context, files []process.Converted) []string
 		// udiff.Unified renders ---/+++ labels and hunk headers and
 		// returns the empty string iff the texts are equal.
 		changed = append(changed, udiff.Unified("a/"+file.Name, "b/"+file.Name,
-			normalize(before), normalize(string(after))))
+			normalize(head+before), normalize(head+string(after))))
 	}
 	return changed
 }
@@ -331,7 +335,14 @@ func (d *Daemon) forward(ctx context.Context, msg *fetch.Message, to string) err
 	for i, file := range files {
 		files[i].Content = process.Touchup(file.Name, file.Content)
 	}
-	diffs := d.polish(ctx, files)
+	diffs := d.polish(ctx, msg, files)
+	// The editor metadata goes on last, after everything that could
+	// reformat or rewrite it: neither latexindent nor the LLM ever see
+	// it, and every converted file carries it — changed or not.
+	head := process.Header(msg)
+	for i, file := range files {
+		files[i].Content = append([]byte(head), file.Content...)
+	}
 
 	attachments := make([]forward.Attachment, 0, len(msg.Attachments)+len(files))
 	for i, att := range msg.Attachments {

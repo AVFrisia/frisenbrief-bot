@@ -31,13 +31,13 @@ func TestConvert(t *testing.T) {
 	if files[0].Name != "notizen.tex" || files[1].Name != "fertig.tex" {
 		t.Errorf("names = %q, %q, want notizen.tex, fertig.tex", files[0].Name, files[1].Name)
 	}
-	if !bytes.HasPrefix(files[0].Content, []byte("% Von: Erika Musterfrau\r\n% Betreff: Wattbericht\r\n")) {
-		t.Errorf("metadata header missing: %q", files[0].Content[:60])
+	if strings.Contains(string(files[0].Content), "% Von:") {
+		t.Errorf("Convert attached the metadata header; forward does that last: %q", files[0].Content[:60])
 	}
 	if !strings.Contains(string(files[0].Content), `H\"all\"o`) {
 		t.Errorf("txt was not escaped: %q", files[0].Content)
 	}
-	if string(files[1].Content) != "% Von: Erika Musterfrau\r\n% Betreff: Wattbericht\r\n\\section{Fertig}" {
+	if string(files[1].Content) != "\\section{Fertig}" {
 		t.Errorf(".tex passthrough broken: %q", files[1].Content)
 	}
 }
@@ -76,8 +76,8 @@ func TestConvertDocx(t *testing.T) {
 		t.Fatalf("got %v, want one artikel.tex", files)
 	}
 	tex := files[0].Content
-	if !bytes.HasPrefix(tex, []byte("% Von: Erika Musterfrau\r\n% Betreff: Wattbericht\r\n")) {
-		t.Errorf("metadata header missing: %q", tex[:60])
+	if strings.Contains(string(tex), "% Von:") {
+		t.Errorf("Convert attached the metadata header; forward does that last: %q", tex[:60])
 	}
 	if !strings.Contains(string(tex), `\textbf{wächst}`) {
 		t.Errorf("pandoc markup did not survive: %q", tex)
@@ -115,15 +115,28 @@ func TestConvertSkipsImages(t *testing.T) {
 
 // TestTouchupReturnsContent checks the temp-file round trip: whatever
 // latexindent does, the content that comes back is usable and complete.
+// Touchup runs on the body only — the metadata header is attached after
+// the last pass.
 func TestTouchupReturnsContent(t *testing.T) {
-	latex := []byte("% Von: Erika\r\n\\section{Fertig}\r\n")
+	latex := []byte("\\section{Fertig}\r\n")
 	got := Touchup("notizen.tex", latex)
 	if len(got) == 0 {
 		t.Error("Touchup returned empty content")
 	}
-	// Without latexindent the input is returned unchanged; with it, at
-	// least the first comment line must survive the formatting pass.
-	if !bytes.HasPrefix(got, []byte("% Von: Erika")) {
-		t.Errorf("metadata comment did not survive: %q", got)
+	if !strings.Contains(string(got), "\\section{Fertig}") {
+		t.Errorf("the section did not survive the formatting pass: %q", got)
+	}
+}
+
+// TestHeader checks the metadata the editors rely on: the daemon
+// attaches it to the finished file, and flattened header values cannot
+// inject further LaTeX comment lines.
+func TestHeader(t *testing.T) {
+	msg := &fetch.Message{Sender: "Erika\nMusterfrau", Subject: "Watt\r\nBetreff"}
+	got := Header(msg)
+	// flatten maps \r and \n to a space each, so \r\n becomes two.
+	want := "% Von: Erika Musterfrau\r\n% Betreff: Watt  Betreff\r\n"
+	if got != want {
+		t.Errorf("Header = %q, want %q", got, want)
 	}
 }
