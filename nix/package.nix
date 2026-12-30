@@ -26,7 +26,7 @@ buildGoModule {
 
   goSum = ../go.sum;
 
-  vendorHash = "sha256-GpBIs+QRu+fnbktkI3MPFwOngcfbUzFScUy+1SqW5oA=";
+  vendorHash = "sha256-msx1H2VGx0GaVPQWWzpn/osKlK5S5hJKLeA7mbv9R8g=";
 
   # --version reports the nix revision the package was built from.
   ldflags = [
