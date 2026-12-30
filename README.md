@@ -90,6 +90,7 @@ flowchart TD
     DOC --> LLM
     TXT --> LLM
     PANDOC --> LLM
+    TEX --> LLM
     BODY --> LLM
     LLM -->|"nein"| RENDER["forward.Render: Antwort baut auf der Original-Mail auf<br/>(die Metadaten-Kopfzeile % Von:/% Betreff: wird zuletzt an jede konvertierte Datei angehängt,<br/>From ist der Bot, Reply-To und In-Reply-To/References kommen aus der Original-Mail)"]
     LLM -->|"ja"| IMPROVE["llm: Rechtschreibung und Grammatik über die Chat-Completions-API<br/>(das Modell sieht die Metadaten-Kopfzeile nie)"]
@@ -108,7 +109,7 @@ flowchart TD
 - **Abruf:** IMAP IDLE mit Poll-Fallback spätestens alle `--interval`. Der Fortschritt pro Ordner (UIDVALIDITY + letzte UID) liegt in der `--state`-Datei; eine Mail gilt erst nach erfolgreichem Versand als erledigt, bei einem Fehler wird sie beim nächsten Intervall wieder geholt.
 - **Erststart und neue Ordner:** Der Daemon beginnt bei _jetzt_ – vorher eingegangene Mails und Mails aus der Zeit, in der er nicht lief, werden nicht nachgereicht.
 - **Versand:** derselbe Server und Account wie der Abruf (SMTP, Port 587 mit STARTTLS bzw. 465 mit implizitem TLS). Die Antwort baut auf der Original-Mail auf (`In-Reply-To`/`References`, `Reply-To`); `--name` setzt einen Anzeigenamen für die Absenderzeile.
-- **Beiträge im Mailkörper:** Ohne Anhänge zählt der Bot die Wörter des Körpers (Plain-Text-Teil, sonst HTML ohne Tags): ab `--body-min-words` (Standard 100, `0` = aus) wird der Körper wie ein Anhang konvertiert, und der extrahierte Originalkörper reist als `Betreff.html`/`Betreff.txt` mit in die Antwort. Zitierte Antworten zählen mit.
+- **Beiträge im Mailkörper:** Ohne Anhänge zählt der Bot die Wörter des Körpers: den Klartext-Teil, sonst den HTML-Teil ohne Tags. Die Konvertierung bevorzugt zwar den HTML-Teil, die Zählung aber den Klartext – ein kurzer Klartext-Teil disqualifiziert die Mail auch dann, wenn der HTML-Körper über der Schwelle liegt. Ab `--body-min-words` (Standard 100, `0` = aus) wird der Körper wie ein Anhang konvertiert, und der extrahierte Originalkörper reist als `Betreff.html`/`Betreff.txt` mit in die Antwort. Zitierte Antworten zählen mit.
 - **Keine Schleifen:** Der Bot beantwortet weder seine eigenen Mails noch Mails mit `Auto-Submitted`-Kopfzeile (RFC 3834, z. B. Abwesenheitsnotizen). Mails ohne verwertbaren Empfänger werden übersprungen und als erledigt markiert.
 
 ### Optionaler LLM-Durchlauf
@@ -182,7 +183,7 @@ Das Paket gibt es auch ohne Modul: `nix build github:AVFrisia/frisenbrief-bot#fr
 
 Die Ausgabe wird zusammen mit den Original-Anhängen der Mail geantwortet. Anhänge ohne passenden Konverter gehen als Original weiter; in Word-/PDF-Dateien eingebettete Bilder werden nicht extrahiert.
 
-Die Klartext-Routen (`.txt`, `.pdf`, `.doc` sowie der Mailkörper ohne Anhänge) laufen zusätzlich durch den pandoc-Markdown-Leser: hart umbrochene Zeilen werden zu Absätzen zusammengefasst und neu umbrochen, Aufzählungszeichen (`•` & Co.) werden zu echten Listen, und das Escaping übernimmt pandocs LaTeX-Schreiber. Die Rekonstruktion ist heuristisch – Überschriften bleiben gewöhnliche Absätze, weil die Schriftinformation im Klartext verloren ist, und gescannte PDFs enthalten gar keinen Text. Für solche Fälle wäre [Docling](https://docling.org) (MIT) die Option der Wahl; der Bot unterstützt es derzeit nicht.
+Die Klartext-Routen (`.txt`, `.pdf`, `.doc` sowie der Mailkörper ohne Anhänge) laufen zusätzlich durch den pandoc-Markdown-Leser: hart umbrochene Zeilen werden zu Absätzen zusammengefasst und neu umbrochen, und das Escaping übernimmt pandocs LaTeX-Schreiber. Bei `.pdf` und `.doc` wandelt der Bot Aufzählungszeichen (`•` & Co.) vor der Wandlung in echte Markdown-Listen um; in `.txt`-Dateien und Mailkörpern bleiben die Zeichen stehen und können in den umliegenden Absatz rutschen. Die Rekonstruktion ist heuristisch – Überschriften bleiben gewöhnliche Absätze, weil die Schriftinformation im Klartext verloren ist, und gescannte PDFs enthalten gar keinen Text. Für solche Fälle wäre [Docling](https://docling.org) (MIT) die Option der Wahl; der Bot unterstützt es derzeit nicht.
 
 ## In Docker ausführen
 
