@@ -117,6 +117,18 @@ func newTestDaemon(t *testing.T, opts Options, sender forward.Sender) (*Daemon, 
 	return &Daemon{opts: opts, store: store, sender: sender}, store
 }
 
+// mustForward forwards msg to the shared inbox and requires that the
+// fake sender received exactly one mail.
+func mustForward(t *testing.T, d *Daemon, msg *fetch.Message, sender *fakeSender) {
+	t.Helper()
+	if err := d.forward(context.Background(), msg, "frisenbrief@avfrisia.de"); err != nil {
+		t.Fatalf("forward: %v", err)
+	}
+	if len(sender.mails) != 1 {
+		t.Fatalf("forwarded %d mails, want 1", len(sender.mails))
+	}
+}
+
 // cycleOne runs one cycle over a single message in INBOX and returns the
 // sender and store the cycle ran against: the arrange/act part the skip
 // and target tests share. The watermark starts at 0, the batch ends at
@@ -356,13 +368,7 @@ func TestForwardCarriesOriginalAndConverted(t *testing.T) {
 	)
 	sender := newFakeSender()
 	d, _ := newTestDaemon(t, Options{Email: "bot@avfrisia.de", Name: "Frisenbrief-Bot", Recipient: "frisenbrief@avfrisia.de"}, sender)
-
-	if err := d.forward(context.Background(), msg, "frisenbrief@avfrisia.de"); err != nil {
-		t.Fatalf("forward: %v", err)
-	}
-	if len(sender.mails) != 1 {
-		t.Fatalf("forwarded %d mails, want 1", len(sender.mails))
-	}
+	mustForward(t, d, msg, sender)
 	mail := sender.mails[0]
 	if mail.From != "bot@avfrisia.de" || mail.To != "frisenbrief@avfrisia.de" {
 		t.Errorf("envelope = %q -> %q, want bot -> shared inbox", mail.From, mail.To)
@@ -441,13 +447,7 @@ func TestForwardShowsDiffWhenImproved(t *testing.T) {
 		Improver:  improver,
 		LLMModel:  "test-model",
 	}, sender)
-
-	if err := d.forward(context.Background(), msg, "frisenbrief@avfrisia.de"); err != nil {
-		t.Fatalf("forward: %v", err)
-	}
-	if len(sender.mails) != 1 {
-		t.Fatalf("forwarded %d mails, want 1", len(sender.mails))
-	}
+	mustForward(t, d, msg, sender)
 	// The model must never see the editor metadata.
 	if strings.Contains(improver.last, "% Von:") || strings.Contains(improver.last, "% Betreff:") {
 		t.Errorf("the LLM saw the editor metadata: %q", improver.last)
@@ -491,10 +491,7 @@ func TestForwardOmitsDiffWithoutLLMChanges(t *testing.T) {
 		Improver:  &fakeImprover{},
 		LLMModel:  "test-model",
 	}, sender)
-
-	if err := d.forward(context.Background(), msg, "frisenbrief@avfrisia.de"); err != nil {
-		t.Fatalf("forward: %v", err)
-	}
+	mustForward(t, d, msg, sender)
 	mail := sender.mails[0]
 	if strings.Contains(mail.Body, "Grammar and spelling") || strings.Contains(mail.Body, "--- ") {
 		t.Errorf("an unchanged text produced a diff section: %q", mail.Body)
@@ -521,13 +518,7 @@ func TestForwardKeepsOriginalTextOnLLMFailure(t *testing.T) {
 		Improver:  &fakeImprover{err: errors.New("endpoint down")},
 		LLMModel:  "test-model",
 	}, sender)
-
-	if err := d.forward(context.Background(), msg, "frisenbrief@avfrisia.de"); err != nil {
-		t.Fatalf("forward: %v", err)
-	}
-	if len(sender.mails) != 1 {
-		t.Fatalf("forwarded %d mails, want 1 (the failure must not stop the mail)", len(sender.mails))
-	}
+	mustForward(t, d, msg, sender)
 	mail := sender.mails[0]
 	if strings.Contains(mail.Body, "Grammar and spelling") {
 		t.Errorf("a failed LLM pass still announced changes: %q", mail.Body)

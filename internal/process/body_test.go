@@ -55,6 +55,20 @@ func TestBodyWords(t *testing.T) {
 	}
 }
 
+// mustConvertBody converts msg and requires the file named after the
+// subject ("Wattbericht.tex"); it returns the converted text.
+func mustConvertBody(t *testing.T, msg *fetch.Message) string {
+	t.Helper()
+	file, ok := ConvertBody(msg)
+	if !ok {
+		t.Fatal("ConvertBody = false, want a converted file")
+	}
+	if file.Name != "Wattbericht.tex" {
+		t.Errorf("Name = %q, want Wattbericht.tex", file.Name)
+	}
+	return string(file.Content)
+}
+
 // TestConvertBodyPlain checks the always-available route: a plain body
 // becomes a .tex named after the subject. With pandoc the text reflows
 // through the Markdown reader and ships as UTF-8; without it, the
@@ -64,14 +78,7 @@ func TestConvertBodyPlain(t *testing.T) {
 		Subject:  "Wattbericht",
 		TextBody: []byte("Hällö, watt für ein Tag."),
 	}
-	file, ok := ConvertBody(msg)
-	if !ok {
-		t.Fatal("ConvertBody = false, want a converted file")
-	}
-	if file.Name != "Wattbericht.tex" {
-		t.Errorf("Name = %q, want Wattbericht.tex", file.Name)
-	}
-	tex := string(file.Content)
+	tex := mustConvertBody(t, msg)
 	if _, err := exec.LookPath("pandoc"); err == nil {
 		if !strings.Contains(tex, "Hällö, watt für ein Tag.") {
 			t.Errorf("the reflowed body did not keep the text: %q", tex)
@@ -94,14 +101,7 @@ func TestConvertBodyHTML(t *testing.T) {
 		Subject:  "Wattbericht",
 		HTMLBody: []byte("<p>Ein <b>Absatz</b> mit Wattwanderung.</p>"),
 	}
-	file, ok := ConvertBody(msg)
-	if !ok {
-		t.Fatal("ConvertBody = false, want a converted file")
-	}
-	if file.Name != "Wattbericht.tex" {
-		t.Errorf("Name = %q, want Wattbericht.tex", file.Name)
-	}
-	tex := string(file.Content)
+	tex := mustConvertBody(t, msg)
 	if !strings.Contains(tex, `\textbf{Absatz}`) {
 		t.Errorf("HTML markup did not survive: %q", tex)
 	}
